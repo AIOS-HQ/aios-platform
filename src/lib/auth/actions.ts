@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { env, isSupabaseConfigured } from "@/lib/env";
 import { safeRedirectPath } from "@/lib/auth/redirects";
 import { normalizeAuthErrorCode } from "@/lib/auth/error-codes";
+import { recordLegalAcceptance } from "@/lib/legal/store";
 import type { ActionState } from "@/lib/types";
 
 /** Maps a Supabase auth error to a localized, user-friendly message. */
@@ -78,6 +79,12 @@ export async function signUp(
   if (password.length < 8) {
     return { status: "error", message: t("errors.weakPassword") };
   }
+  // The signup form's Terms+Privacy checkbox is required; the form renders
+  // with noValidate, so acceptance is enforced here, before any account is
+  // created.
+  if (formData.get("termsAccepted") !== "on") {
+    return { status: "error", message: t("errors.termsNotAccepted") };
+  }
 
   if (!isSupabaseConfigured()) {
     return { status: "error", message: t("errors.notConfigured") };
@@ -95,6 +102,13 @@ export async function signUp(
 
   if (error) {
     return { status: "error", message: await authErrorMessage(error) };
+  }
+
+  // Record which legal document version was accepted with this signup.
+  // Recording is best-effort (it logs, never throws), so it cannot fail an
+  // otherwise successful account creation.
+  if (data.user) {
+    await recordLegalAcceptance(data.user.id);
   }
 
   // If email confirmation is disabled, a session is returned immediately.

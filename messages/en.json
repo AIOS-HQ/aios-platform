@@ -38,16 +38,12 @@
       "ctaSecondary": "Explore Harmony"
     },
     "products": {
-      "title": "One platform. Two operating systems.",
+      "title": "One platform. One operating system.",
       "subtitle": "AIOS Core powers every product on a single, shared foundation.",
       "harmony": {
         "tagline": "Personal Operating System",
         "description": "Organize life, manage goals, complete tasks, capture knowledge, and grow with AI-powered assistance.",
         "cta": "Enter Harmony"
-      },
-      "opera": {
-        "tagline": "Business Operating System",
-        "description": "Run operations, manage company knowledge, and accelerate growth. Arriving in a future release."
       }
     },
     "principles": {
@@ -201,7 +197,8 @@
       "submit": "Create account",
       "haveAccount": "Already have an account?",
       "passwordHint": "Use at least 8 characters.",
-      "checkEmail": "Check your email to confirm your account, then log in."
+      "checkEmail": "Check your email to confirm your account, then log in.",
+      "acceptTerms": "I agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>."
     },
     "reset": {
       "title": "Reset your password",
@@ -228,6 +225,7 @@
       "rateLimit": "Too many attempts. Please try again later.",
       "validationFailed": "Please check your details and try again.",
       "notConfigured": "Authentication isn't configured yet. Please try again shortly.",
+      "termsNotAccepted": "Please accept the Terms of Service and Privacy Policy to create your account.",
       "generic": "Something went wrong. Please try again."
     }
   },
@@ -236,6 +234,7 @@
     "settings": "Settings",
     "account": "Account",
     "signOut": "Sign out",
+    "installApp": "Install app",
     "menu": "Menu",
     "openMenu": "Open menu",
     "sidebar": "Application sidebar",
@@ -1314,5 +1313,10 @@
   },
   "review": {
     "reject": "Reject"
+  },
+  "pwa": {
+    "offlineTitle": "You're offline",
+    "offlineBody": "AIOS needs an internet connection to reach Harmony and your live workspace data, so nothing is shown from cache. Check your connection and try again.",
+    "offlineRetry": "Try again"
   }
 }

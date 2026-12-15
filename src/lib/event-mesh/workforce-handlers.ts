@@ -14,6 +14,8 @@ import { certifyWorkforceAgent } from "@/lib/workforce/certification";
 import { getAiosAgent, isFounderOnlyAgent, type AiosAgentKey } from "@/lib/workforce/registry";
 import { handleMasonEngineeringMessage } from "@/lib/workforce/mason-action";
 import { runConnectorCapability } from "@/lib/integrations/connector-runtime";
+import { classifyCommunicationRisk } from "@/lib/workforce/ambassador";
+import type { WorkItem } from "@/types/database";
 import type { EventDelivery, EventMeshConsumer } from "@/lib/event-mesh/types";
 import type { AiosAgent } from "@/lib/workforce/registry";
 
@@ -30,14 +32,15 @@ const SUPPORTED_WORKERS: ReadonlySet<AiosAgentKey> = new Set([
   "ledger",
 ]);
 
-const ALWAYS_UNSUPPORTED: ReadonlySet<AiosAgentKey> = new Set([
-  "auditor",
-  "atlas",
-  "pulse",
-  "horizon",
-  "aegis",
-  "ledger",
-]);
+/**
+ * Every registered worker now has a runtime branch in
+ * `dispatchToWorkerRuntime` (added in the Founder Beta completion pass).
+ * Each branch calls the specialist's real service layer — the same code
+ * the UI/server actions call — and maps its result onto DispatchOutcome.
+ * Heavy service modules are imported dynamically inside each branch so a
+ * failure in one specialist's dependency graph cannot break the others,
+ * and so the worker's module graph stays free of import cycles.
+ */
 
 type DispatchOutcome = {
   kind: "completed" | "awaiting_approval" | "blocked" | "failed" | "escalated" | "unsupported_runtime" | "invalid_payload";
@@ -203,14 +206,212 @@ async function loadHarmonyWorkItem(userId: string, companyId: string, workItemId
   return (data as Record<string, unknown> | null) ?? null;
 }
 
-async function dispatchToWorkerRuntime(message: AgentMessage, event: EventDelivery["event"], executionId: string): Promise<DispatchOutcome> {
-  if (ALWAYS_UNSUPPORTED.has(message.to_agent as AiosAgentKey)) {
+function failedOutcome(prefix: string, error: unknown, event: EventDelivery["event"], executionId: string): DispatchOutcome {
+  return {
+    kind: "failed",
+    summary: `${prefix}:${error instanceof Error ? error.message : "unknown_error"} | ${traceTail(event, executionId)}`,
+    policyOutcome: "denied",
+  };
+}
+
+/** Auditor: run the real governance sweep (posture → Julius, risk findings → remediation work items). */
+async function dispatchAuditor(message: AgentMessage, event: EventDelivery["event"], executionId: string): Promise<DispatchOutcome> {
+  try {
+    const { runGovernanceSweep, runAudit } = await import("@/lib/agents/auditor/service");
+    const sweep = await runGovernanceSweep(message.user_id);
+    if (!sweep.ok) {
+      return {
+        kind: "blocked",
+        summary: `auditor_no_company_scope:${traceTail(event, executionId)}`,
+        policyOutcome: "denied",
+      };
+    }
+    const report = await runAudit(message.user_id);
     return {
-      kind: "unsupported_runtime",
-      summary: `unsupported_runtime:${message.to_agent}:${traceTail(event, executionId)}`,
-      policyOutcome: "unsupported",
+      kind: "completed",
+      summary: `auditor_sweep:posture=${report.posture}:score=${report.score}:remediations=${sweep.remediations}:${report.summary} | ${traceTail(event, executionId)}`,
+      policyOutcome: "allowed",
     };
+  } catch (error) {
+    return failedOutcome("auditor_failed", error, event, executionId);
   }
+}
+
+/** Atlas: steward the org brain — recall relevant Julius context for the task and record the knowledge work. */
+async function dispatchAtlas(message: AgentMessage, event: EventDelivery["event"], executionId: string): Promise<DispatchOutcome> {
+  try {
+    const { juliusRecall, juliusRemember, getJuliusAwareness } = await import("@/lib/julius/wiring");
+    const query = `${message.subject}\n${message.body ?? ""}`.trim();
+    const recalled = await juliusRecall(message.user_id, message.company_id, query, 6);
+    const awareness = await getJuliusAwareness(message.user_id, message.company_id);
+    const recalledTitles = recalled.map((entry) => entry.title).slice(0, 6);
+    await juliusRemember({
+      userId: message.user_id,
+      companyId: message.company_id,
+      agent: "atlas",
+      kind: "knowledge",
+      title: `Knowledge task: ${message.subject}`.slice(0, 200),
+      content:
+        `Delegated knowledge task processed by Atlas. Recalled ${recalled.length} relevant Julius entries` +
+        `${recalledTitles.length ? `: ${recalledTitles.join("; ")}` : ""}. ` +
+        `Org awareness total: ${awareness.total} entries. Task: ${(message.body ?? "").slice(0, 1000)}`,
+      refs: { kind: "a2a_task", messageId: message.id },
+      importance: 3,
+    });
+    return {
+      kind: "completed",
+      summary: `atlas_knowledge_task:recalled=${recalled.length}:awareness_total=${awareness.total} | ${traceTail(event, executionId)}`,
+      policyOutcome: "allowed",
+    };
+  } catch (error) {
+    return failedOutcome("atlas_failed", error, event, executionId);
+  }
+}
+
+/** Pulse: run the runtime probe suite and record the health posture to Julius. */
+async function dispatchPulse(message: AgentMessage, event: EventDelivery["event"], executionId: string): Promise<DispatchOutcome> {
+  try {
+    const { runtimeHealthOrchestrator } = await import("@/lib/runtime/health-orchestrator");
+    const { countUnresolvedOps } = await import("@/lib/observability/ops");
+    const { juliusRemember } = await import("@/lib/julius/wiring");
+    const summary = await runtimeHealthOrchestrator.getSummary({
+      userId: message.user_id,
+      companyId: message.company_id,
+    });
+    const unresolved = await countUnresolvedOps(message.user_id);
+    await juliusRemember({
+      userId: message.user_id,
+      companyId: message.company_id,
+      agent: "pulse",
+      kind: "activity",
+      title: `Runtime health check — ${summary.status}`,
+      content: `Pulse health sweep: status=${summary.status}, probes=${summary.probes.length}, unresolved ops events=${unresolved}.`,
+      refs: { kind: "health_sweep", status: summary.status, unresolvedOps: unresolved },
+      importance: summary.status === "healthy" ? 2 : 4,
+    }).catch(() => false);
+    return {
+      kind: "completed",
+      summary: `pulse_health:status=${summary.status}:probes=${summary.probes.length}:unresolved_ops=${unresolved} | ${traceTail(event, executionId)}`,
+      policyOutcome: "allowed",
+    };
+  } catch (error) {
+    return failedOutcome("pulse_failed", error, event, executionId);
+  }
+}
+
+/** Horizon: run the executive-intelligence pass, which generates and files autonomous objective proposals. */
+async function dispatchHorizon(message: AgentMessage, event: EventDelivery["event"], executionId: string): Promise<DispatchOutcome> {
+  try {
+    const { listObjectives } = await import("@/lib/workforce/objectives");
+    const { buildHarmonyExecutiveIntelligence } = await import("@/lib/harmony/executive-intelligence");
+    const before = await listObjectives(message.user_id, { companyId: message.company_id, limit: 300 });
+    const beforeIds = new Set(before.map((o) => o.id));
+    await buildHarmonyExecutiveIntelligence(message.user_id, message.company_id);
+    const after = await listObjectives(message.user_id, { companyId: message.company_id, limit: 300 });
+    const created = after.filter((o) => !beforeIds.has(o.id));
+    return {
+      kind: "completed",
+      summary: `horizon_proposals:created=${created.length}:${created.map((o) => o.title).join("; ").slice(0, 500)} | ${traceTail(event, executionId)}`,
+      policyOutcome: "allowed",
+    };
+  } catch (error) {
+    return failedOutcome("horizon_failed", error, event, executionId);
+  }
+}
+
+/** Ledger: compile the records posture (approvals, activity, financial snapshot) and write it to Julius. */
+async function dispatchLedger(message: AgentMessage, event: EventDelivery["event"], executionId: string): Promise<DispatchOutcome> {
+  try {
+    const { listApprovals } = await import("@/lib/data/os/approvals");
+    const { listActivity } = await import("@/lib/data/os/activity");
+    const { getCompanyFinancialSnapshot } = await import("@/lib/ledger");
+    const { juliusRemember } = await import("@/lib/julius/wiring");
+    const approvals = await listApprovals({ companyId: message.company_id });
+    const pending = approvals.filter((a) => a.status === "pending").length;
+    const activity = await listActivity({ companyId: message.company_id, limit: 25 });
+    const snapshot = await getCompanyFinancialSnapshot(message.company_id);
+    const finance =
+      snapshot.runwayMonths != null || snapshot.burnRate != null
+        ? `:runway_months=${snapshot.runwayMonths ?? "unknown"}:burn=${snapshot.burnRate ?? "unknown"}`
+        : ":finance=not_configured";
+    await juliusRemember({
+      userId: message.user_id,
+      companyId: message.company_id,
+      agent: "ledger",
+      kind: "activity",
+      title: "Records posture compiled by Ledger",
+      content: `Approvals: ${approvals.length} total, ${pending} pending. Recent activity events: ${activity.length}. Financial snapshot${finance}.`,
+      refs: { kind: "records_posture", approvals: approvals.length, pending, activity: activity.length },
+      importance: 3,
+    }).catch(() => false);
+    return {
+      kind: "completed",
+      summary: `ledger_records:approvals=${approvals.length}:pending=${pending}:activity=${activity.length}${finance} | ${traceTail(event, executionId)}`,
+      policyOutcome: "allowed",
+    };
+  } catch (error) {
+    return failedOutcome("ledger_failed", error, event, executionId);
+  }
+}
+
+/**
+ * Aegis: protective assessment of the delegated task itself — secret scan of
+ * the task text plus a risk verdict recorded to Julius. Destructive or
+ * approval-class work is never executed by Aegis; it is parked for the
+ * founder's approval with the assessment attached.
+ */
+async function dispatchAegis(message: AgentMessage, event: EventDelivery["event"], executionId: string): Promise<DispatchOutcome> {
+  try {
+    const { redactSecret } = await import("@/lib/integrations/secret-redaction");
+    const { juliusRemember } = await import("@/lib/julius/wiring");
+    const text = `${message.subject}\n${message.body ?? ""}`;
+    const secretsDetected = redactSecret(text) !== text;
+    const remember = (verdict: string) =>
+      juliusRemember({
+        userId: message.user_id,
+        companyId: message.company_id,
+        agent: "aegis",
+        kind: "activity",
+        title: `Protective assessment — ${verdict}`,
+        content: `Aegis assessed delegated task "${message.subject}" (risk=${message.risk}). Secrets detected in task text: ${secretsDetected ? "yes" : "no"}. Verdict: ${verdict}.`,
+        refs: { kind: "aegis_assessment", messageId: message.id, risk: message.risk, secretsDetected },
+        importance: secretsDetected ? 5 : 3,
+      }).catch(() => false);
+
+    if (secretsDetected) {
+      await remember("blocked_secrets_detected");
+      return {
+        kind: "blocked",
+        summary: `aegis_blocked:secrets_detected_in_task_text | ${traceTail(event, executionId)}`,
+        policyOutcome: "denied",
+      };
+    }
+    if (message.risk === "destructive" || message.risk === "approval") {
+      await remember("founder_approval_required");
+      return {
+        kind: "awaiting_approval",
+        summary: `aegis_assessment:risk=${message.risk}:founder_approval_required | ${traceTail(event, executionId)}`,
+        policyOutcome: "approval_required",
+      };
+    }
+    await remember("routine_cleared");
+    return {
+      kind: "completed",
+      summary: `aegis_assessment:risk=routine:no_secrets_detected | ${traceTail(event, executionId)}`,
+      policyOutcome: "allowed",
+    };
+  } catch (error) {
+    return failedOutcome("aegis_failed", error, event, executionId);
+  }
+}
+
+async function dispatchToWorkerRuntime(message: AgentMessage, event: EventDelivery["event"], executionId: string): Promise<DispatchOutcome> {
+  if (message.to_agent === "auditor") return dispatchAuditor(message, event, executionId);
+  if (message.to_agent === "atlas") return dispatchAtlas(message, event, executionId);
+  if (message.to_agent === "pulse") return dispatchPulse(message, event, executionId);
+  if (message.to_agent === "horizon") return dispatchHorizon(message, event, executionId);
+  if (message.to_agent === "ledger") return dispatchLedger(message, event, executionId);
+  if (message.to_agent === "aegis") return dispatchAegis(message, event, executionId);
 
   if (message.to_agent === "mason") {
     try {
@@ -256,11 +457,88 @@ async function dispatchToWorkerRuntime(message: AgentMessage, event: EventDelive
         policyOutcome: "denied",
       };
     }
-    return {
-      kind: "escalated",
-      summary: `ambassador_dispatch_ready:conversation=${payload.conversationId}:${traceTail(event, executionId)}`,
-      policyOutcome: "approval_required",
-    };
+    // Ambassador's communication-safety policy (same rule as the comms send
+    // path): high-risk topics always wait for the owner's approval.
+    if (classifyCommunicationRisk(payload.body).highRisk) {
+      return {
+        kind: "awaiting_approval",
+        summary: `ambassador_high_risk_content:founder_approval_required:${traceTail(event, executionId)}`,
+        policyOutcome: "approval_required",
+      };
+    }
+    try {
+      const supabase = await createClient();
+      const { data: convData } = await supabase
+        .from("conversations")
+        .select("id, channel_id, company_id")
+        .eq("id", payload.conversationId)
+        .eq("user_id", message.user_id)
+        .maybeSingle();
+      const conversation = convData as { id: string; channel_id: string | null; company_id: string | null } | null;
+      if (!conversation) {
+        return {
+          kind: "invalid_payload",
+          summary: `ambassador_conversation_not_found:${payload.conversationId}:${traceTail(event, executionId)}`,
+          policyOutcome: "denied",
+        };
+      }
+      let channelKind: string | null = null;
+      if (conversation.channel_id) {
+        const { data: chData } = await supabase
+          .from("channels")
+          .select("kind")
+          .eq("id", conversation.channel_id)
+          .maybeSingle();
+        channelKind = (chData as { kind?: string } | null)?.kind ?? null;
+      }
+      // Only the LinkedIn channel has a real delivery adapter today; every
+      // other channel resolves to the mock adapter, which must never be
+      // reported as a delivery. Block honestly instead.
+      if (channelKind !== "linkedin") {
+        return {
+          kind: "blocked",
+          summary: `ambassador_channel_not_live:${channelKind ?? "none"}:${traceTail(event, executionId)}`,
+          policyOutcome: "denied",
+        };
+      }
+      const { data: msgData, error: insertError } = await supabase
+        .from("messages")
+        .insert({
+          user_id: message.user_id,
+          conversation_id: payload.conversationId,
+          direction: "outbound",
+          body: payload.body,
+          status: "queued",
+        })
+        .select("id")
+        .single();
+      if (insertError || !msgData) {
+        return failedOutcome("ambassador_message_insert_failed", insertError ?? new Error("no_row"), event, executionId);
+      }
+      const messageRowId = (msgData as { id: string }).id;
+      const { deliverMessageById } = await import("@/lib/harmony/comms/delivery");
+      await deliverMessageById(supabase, message.user_id, messageRowId);
+      const { data: afterData } = await supabase
+        .from("messages")
+        .select("status")
+        .eq("id", messageRowId)
+        .maybeSingle();
+      const finalStatus = (afterData as { status?: string } | null)?.status;
+      if (finalStatus === "sent") {
+        return {
+          kind: "completed",
+          summary: `ambassador_delivered:linkedin:message=${messageRowId} | ${traceTail(event, executionId)}`,
+          policyOutcome: "allowed",
+        };
+      }
+      return {
+        kind: "failed",
+        summary: `ambassador_delivery_failed:linkedin:message=${messageRowId}:status=${finalStatus ?? "unknown"} | ${traceTail(event, executionId)}`,
+        policyOutcome: "denied",
+      };
+    } catch (error) {
+      return failedOutcome("ambassador_failed", error, event, executionId);
+    }
   }
 
   if (message.to_agent === "harmony") {
@@ -280,21 +558,60 @@ async function dispatchToWorkerRuntime(message: AgentMessage, event: EventDelive
         policyOutcome: "denied",
       };
     }
-    return {
-      kind: "escalated",
-      summary: `harmony_work_item_routing:${payload.workItemId}:${traceTail(event, executionId)}`,
-      policyOutcome: "allowed",
-    };
+    // Run the work item through the same governed execution path the
+    // synchronous Harmony delegation uses (connector runtime / Mason /
+    // provider, with its own approval gates inside).
+    try {
+      const { executeWorkItem } = await import("@/lib/harmony/os/execution");
+      const supabase = await createClient();
+      const outcome = await executeWorkItem(supabase, message.user_id, item as unknown as WorkItem);
+      if (outcome === "completed") {
+        return {
+          kind: "completed",
+          summary: `harmony_work_item_completed:${payload.workItemId} | ${traceTail(event, executionId)}`,
+          policyOutcome: "allowed",
+        };
+      }
+      if (outcome === "awaiting_approval") {
+        return {
+          kind: "awaiting_approval",
+          summary: `harmony_work_item_awaiting_approval:${payload.workItemId} | ${traceTail(event, executionId)}`,
+          policyOutcome: "approval_required",
+        };
+      }
+      return {
+        kind: "blocked",
+        summary: `harmony_work_item_blocked:${payload.workItemId} | ${traceTail(event, executionId)}`,
+        policyOutcome: "denied",
+      };
+    } catch (error) {
+      return failedOutcome("harmony_work_item_failed", error, event, executionId);
+    }
   }
 
   if (message.to_agent === "catalyst") {
     const mapping = extractCatalystConnectorMapping(message);
     if (!mapping) {
-      return {
-        kind: "unsupported_runtime",
-        summary: `unsupported_runtime:catalyst:no_explicit_connector_mapping:${traceTail(event, executionId)}`,
-        policyOutcome: "unsupported",
-      };
+      // No explicit connector mapping: fall back to Catalyst's generative
+      // path — the same provider + persona the workforce chat and the
+      // Harmony work-item execution use for content work. The generated
+      // content is the deliverable and is recorded as the task outcome.
+      try {
+        const { getProvider } = await import("@/lib/ai/provider");
+        const { buildAgentSystemPrompt } = await import("@/lib/workforce/agent-personas");
+        const system = buildAgentSystemPrompt("catalyst");
+        const text = await getProvider().generate(
+          `${message.subject}\n\n${message.body ?? ""}`.trim(),
+          system ?? undefined,
+        );
+        return {
+          kind: "completed",
+          summary: text.slice(0, 8000),
+          policyOutcome: "allowed",
+        };
+      } catch (error) {
+        return failedOutcome("catalyst_generation_failed", error, event, executionId);
+      }
     }
 
     const connector = await runConnectorCapability(

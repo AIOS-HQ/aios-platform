@@ -4,8 +4,9 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeScript } from "@/components/theme-script";
+import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
 import { HARMONY_LOGO_SRC } from "@/components/brand/harmony-logo-asset";
-import { APP_DESCRIPTION, APP_FULL_NAME } from "@/lib/constants";
+import { APP_DESCRIPTION, APP_FULL_NAME, APP_NAME } from "@/lib/constants";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,7 +14,17 @@ export const metadata: Metadata = {
   title: { default: `${APP_FULL_NAME} — Intelligent Operating Systems`, template: `%s · ${APP_FULL_NAME}` },
   description: APP_DESCRIPTION,
   applicationName: APP_FULL_NAME,
-  icons: { icon: HARMONY_LOGO_SRC },
+  // The favicon stays the embedded Harmony mark; the apple touch icon is the
+  // rasterized PWA icon (public/icons, generated from the same asset). The
+  // web app manifest itself is served by src/app/manifest.ts and linked by
+  // Next automatically.
+  icons: { icon: HARMONY_LOGO_SRC, apple: "/icons/apple-touch-icon.png" },
+  appleWebApp: {
+    capable: true,
+    title: APP_NAME,
+    statusBarStyle: "black-translucent",
+  },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
@@ -49,6 +60,7 @@ export default async function RootLayout({
           {children}
           <Toaster richColors closeButton position="top-right" />
         </NextIntlClientProvider>
+        <ServiceWorkerRegister />
       </body>
     </html>
   );

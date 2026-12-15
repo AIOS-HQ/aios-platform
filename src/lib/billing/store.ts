@@ -117,6 +117,26 @@ export async function markSubscriptionDeleted(subscriptionId: string): Promise<v
   if (error) console.error("[billing/store] markSubscriptionDeleted", error);
 }
 
+/**
+ * Mark a subscription past due (invoice.payment_failed). Writes the same
+ * `past_due` status a customer.subscription.updated event would store, but
+ * immediately — instead of waiting for Stripe to follow up with that event.
+ * Idempotent (repeats write the same status), and never resurrects a
+ * canceled subscription: `past_due` still grants access (see
+ * ACTIVE_STATUSES in subscription.ts), so a late failure event for an
+ * already-canceled subscription must not flip it back.
+ */
+export async function markSubscriptionPastDue(subscriptionId: string): Promise<void> {
+  const admin = createAdminClient();
+  if (!admin) return;
+  const { error } = await admin
+    .from("subscriptions")
+    .update({ status: "past_due", updated_at: new Date().toISOString() })
+    .eq("stripe_subscription_id", subscriptionId)
+    .neq("status", "canceled");
+  if (error) console.error("[billing/store] markSubscriptionPastDue", error);
+}
+
 /** Normalize a raw plan string read from the DB into a PlanId. */
 export function normalizePlan(value: string | null | undefined): PlanId {
   return isPlanId(value) ? value : "free";

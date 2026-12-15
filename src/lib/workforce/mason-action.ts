@@ -15,6 +15,11 @@ import {
 import type { MasonLiveFileChange } from "@/lib/harmony/code/mason-live-execution";
 import { getCanonicalVercelDeploymentStatus } from "@/lib/integrations/clients/vercel";
 import { runGithubRead } from "@/lib/integrations/clients/github";
+import { isRealProviderConfigured } from "@/lib/ai/provider";
+import {
+  authorMasonFileChanges,
+  type MasonAuthorshipProposal,
+} from "@/lib/workforce/mason-authorship";
 import { retrieveMasonExecutionContext } from "@/lib/julius/mason-retrieval";
 import { getGithubCheckAliasesForRequirements } from "@/lib/harmony/code/mason-validation-policy";
 import {
@@ -100,6 +105,23 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
       (authorization.source === "approved_payload" || input.founderApproved === true),
   );
 
+  // Authorship: when the caller expressed no explicit execution request
+  // (no outcome, no file changes — the historical default for every product
+  // path), let Mason author a concrete proposal with the configured
+  // provider. Explicit caller input always wins; the approval-resumption
+  // path re-supplies outcome + fileChanges and never re-authors. The
+  // proposal still flows through the task contract's risk classification
+  // and the production runtime's founder-approval gate unchanged.
+  let authored: MasonAuthorshipProposal | null = null;
+  const callerSpecifiedExecution =
+    input.requestedOutcome !== undefined || (input.fileChanges?.length ?? 0) > 0;
+  if (!callerSpecifiedExecution && authorization.verified && isRealProviderConfigured()) {
+    authored = await authorMasonFileChanges({
+      objective: input.message,
+      repository,
+    }).catch(() => null);
+  }
+
   const identity = createMasonExecutionIdentity({
     userId: input.userId,
     companyId,
@@ -107,7 +129,7 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     source: authorization.source === "approved_payload" ? "approved_payload" : authorization.source === "server_session" ? "founder_session" : "harmony",
     repository,
     objective: input.message,
-    branch: input.branchName,
+    branch: input.branchName ?? authored?.branchName,
     correlationId: input.correlationId,
     causationId: input.causationId,
   });
@@ -115,14 +137,14 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     objective: input.message,
     repository,
     executionIdentity: identity,
-    requestedOutcome: input.requestedOutcome,
+    requestedOutcome: input.requestedOutcome ?? authored?.requestedOutcome,
     repositoryEvidenceReferences: input.repositoryEvidenceReferences,
     baseBranch: input.baseBranch,
-    branchName: input.branchName,
-    fileChanges: input.fileChanges,
-    issueTitle: input.issueTitle,
-    issueBody: input.issueBody,
-    issueLabels: input.issueLabels,
+    branchName: input.branchName ?? authored?.branchName,
+    fileChanges: input.fileChanges ?? authored?.fileChanges,
+    issueTitle: input.issueTitle ?? authored?.issueTitle,
+    issueBody: input.issueBody ?? authored?.issueBody,
+    issueLabels: input.issueLabels ?? authored?.issueLabels,
   });
 
   const mayReadEngineeringMemory = authorization.verified && authorization.role !== "system";
@@ -501,6 +523,9 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
       retrievalStatus: retrieval.status,
       retrievalEntries: retrieval.entries.length,
       taskVersion: task.version,
+      authorship: authored
+        ? { outcome: authored.requestedOutcome, files: authored.fileChanges.map((change) => change.path) }
+        : null,
       riskClassification: task.riskClassification,
       protectedResources: task.protectedResources.map((resource) => ({ kind: resource.kind, path: resource.path })),
       closedLoopTerminalState: loop.terminalState,

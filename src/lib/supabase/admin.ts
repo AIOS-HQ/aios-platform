@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
+import { supabaseFetch } from "@/lib/supabase/fetch";
 
 /**
  * Service-role Supabase client for privileged, server-only operations
@@ -23,5 +24,6 @@ export function createAdminClient() {
   if (!env.supabaseUrl || !serviceKey) return null;
   return createClient(env.supabaseUrl, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: supabaseFetch },
   });
 }

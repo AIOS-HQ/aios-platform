@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { supabaseFetch } from "@/lib/supabase/fetch";
 import { safeRedirectPath } from "@/lib/auth/redirects";
 
 /** Routes that require an authenticated session. */
@@ -67,6 +68,7 @@ export async function updateSession(
   }
 
   const supabase = createServerClient(env.supabaseUrl, env.supabaseAnonKey, {
+    global: { fetch: supabaseFetch },
     cookies: {
       getAll() {
         return request.cookies.getAll();

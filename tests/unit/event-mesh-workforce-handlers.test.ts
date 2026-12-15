@@ -111,6 +111,34 @@ vi.mock("@/lib/integrations/connector-runtime", () => ({
   }),
 }));
 
+vi.mock("@/lib/agents/auditor/service", () => ({
+  runGovernanceSweep: vi.fn(async () => ({ ok: true, remediations: 2 })),
+  runAudit: vi.fn(async () => ({
+    posture: "attention",
+    score: 82,
+    summary: "Mock audit posture.",
+    counts: {},
+    findings: [],
+  })),
+}));
+
+vi.mock("@/lib/harmony/os/execution", () => ({
+  executeWorkItem: vi.fn(async () => "completed"),
+}));
+
+vi.mock("@/lib/julius/wiring", () => ({
+  juliusRecall: vi.fn(async () => []),
+  juliusRemember: vi.fn(async () => true),
+  getJuliusAwareness: vi.fn(async () => ({
+    objectives: [],
+    decisions: [],
+    activities: [],
+    knowledge: [],
+    total: 0,
+  })),
+  resolvePrimaryCompanyId: vi.fn(async () => "company-1"),
+}));
+
 function delivery() {
   return {
     deliveryId: "delivery-1",
@@ -214,7 +242,7 @@ describe("Event Mesh workforce handlers", () => {
     delete process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION;
   });
 
-  it("returns unsupported_runtime for registered-only workers and never success", async () => {
+  it("executes Auditor through its governance sweep runtime", async () => {
     process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION = "true";
     const { handleWorkforceTaskCreated } = await import("@/lib/event-mesh/workforce-handlers");
     const d = delivery();
@@ -222,11 +250,54 @@ describe("Event Mesh workforce handlers", () => {
     await handleWorkforceTaskCreated(d);
 
     expect(state.responses).toHaveLength(1);
-    expect(state.responses[0]?.status).toBe("blocked");
-    expect(String(state.responses[0]?.outcome)).toContain("unsupported_runtime:auditor");
-    expect(String(state.responses[0]?.outcome)).toContain("execution=exec-1");
-    expect(String(state.responses[0]?.outcome)).toContain("correlation=corr");
-    expect(String(state.responses[0]?.outcome)).toContain("causation=cause-1");
+    expect(state.responses[0]?.status).toBe("completed");
+    expect(String(state.responses[0]?.outcome)).toContain("auditor_sweep");
+    expect(String(state.responses[0]?.outcome)).toContain("posture=attention");
+    expect(String(state.responses[0]?.outcome)).toContain("remediations=2");
+    expect(String(state.responses[0]?.outcome)).not.toContain("unsupported_runtime");
+  });
+
+  it("executes Atlas through the Julius stewardship runtime", async () => {
+    process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION = "true";
+    state.message.to_agent = "atlas";
+    const { handleWorkforceTaskCreated } = await import("@/lib/event-mesh/workforce-handlers");
+    const d = delivery();
+    d.event.targetAgent = "atlas";
+
+    await handleWorkforceTaskCreated(d);
+
+    expect(state.responses).toHaveLength(1);
+    expect(state.responses[0]?.status).toBe("completed");
+    expect(String(state.responses[0]?.outcome)).toContain("atlas_knowledge_task");
+  });
+
+  it("runs an Aegis protective assessment for routine tasks", async () => {
+    process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION = "true";
+    state.message.to_agent = "aegis";
+    state.message.risk = "routine";
+    const { handleWorkforceTaskCreated } = await import("@/lib/event-mesh/workforce-handlers");
+    const d = delivery();
+    d.event.targetAgent = "aegis";
+
+    await handleWorkforceTaskCreated(d);
+
+    expect(state.responses).toHaveLength(1);
+    expect(state.responses[0]?.status).toBe("completed");
+    expect(String(state.responses[0]?.outcome)).toContain("aegis_assessment");
+  });
+
+  it("parks destructive Aegis assessments for founder approval", async () => {
+    process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION = "true";
+    state.message.to_agent = "aegis";
+    state.message.risk = "destructive";
+    const { handleWorkforceTaskCreated } = await import("@/lib/event-mesh/workforce-handlers");
+    const d = delivery();
+    d.event.targetAgent = "aegis";
+
+    await handleWorkforceTaskCreated(d);
+
+    expect(state.updates.length).toBeGreaterThan(0);
+    expect(JSON.stringify(state.updates)).toContain("awaiting_approval");
   });
 
   it("routes Mason through governed runtime path and preserves trace", async () => {
@@ -297,7 +368,7 @@ describe("Event Mesh workforce handlers", () => {
     expect(String(state.responses[0]?.outcome)).toContain("Event Mesh blocked Mason");
   });
 
-  it("dispatches Ambassador only with valid communication context", async () => {
+  it("blocks Ambassador honestly when the conversation channel is not live", async () => {
     process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION = "true";
     state.message.to_agent = "ambassador";
     state.message.context = {
@@ -312,8 +383,12 @@ describe("Event Mesh workforce handlers", () => {
 
     await handleWorkforceTaskCreated(d);
 
+    // The mocked conversation has no live (LinkedIn) channel behind it, so
+    // Ambassador must block rather than claim a delivery through a mock
+    // adapter.
     expect(state.responses).toHaveLength(1);
-    expect(String(state.responses[0]?.outcome)).toContain("ambassador_dispatch_ready");
+    expect(state.responses[0]?.status).toBe("blocked");
+    expect(String(state.responses[0]?.outcome)).toContain("ambassador_channel_not_live");
   });
 
   it("blocks Ambassador with invalid payload", async () => {
@@ -346,7 +421,8 @@ describe("Event Mesh workforce handlers", () => {
     await handleWorkforceTaskCreated(d);
 
     expect(state.responses).toHaveLength(1);
-    expect(String(state.responses[0]?.outcome)).toContain("harmony_work_item_routing");
+    expect(state.responses[0]?.status).toBe("completed");
+    expect(String(state.responses[0]?.outcome)).toContain("harmony_work_item_completed");
   });
 
   it("blocks Harmony invalid payload", async () => {

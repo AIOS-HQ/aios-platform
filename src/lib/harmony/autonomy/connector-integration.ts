@@ -14,7 +14,7 @@ import "server-only";
 
 import type { ConnectorCapability } from "@/lib/integrations/connectors";
 import { evaluateAutonomyPolicy, canExecute, needsApproval, isBlocked } from "./policy-engine";
-import { createApprovalPayload } from "./data-access";
+import { createApprovalPayload, getActiveDirectives } from "./data-access";
 import type {
   AutonomyPolicyDecision,
   AutonomyPolicyRequest,
@@ -52,10 +52,17 @@ export async function evaluateConnectorCapabilityPolicy(
   // Determine the action type (could be more granular in future)
   const action = capabilityToAction(connectorId, capability);
 
-  // Get applicable Founder directives
-  // For connectors, directives might not map 1:1 to agent/domain,
-  // so we might return empty here. This is a TODO for connector-specific directives.
-  const directives: FounderDirective[] = []; // TODO: lookup connector-specific directives
+  // Get applicable Founder directives. Connector capabilities are
+  // orchestrated by Harmony in the operations domain (see the request
+  // built below), so the applicable directives are the founder's active
+  // directives for that agent + domain — the same lookup every other
+  // policy-engine consumer uses.
+  const directives: FounderDirective[] = await getActiveDirectives(
+    userId,
+    companyId,
+    "harmony",
+    "operations",
+  );
 
   // Build the policy request
   const request: AutonomyPolicyRequest = {

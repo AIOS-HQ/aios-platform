@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { InstallAppItem } from "./install-app-item";
 import { signOut } from "@/lib/auth/actions";
 
 export function UserMenu({
@@ -63,6 +64,7 @@ export function UserMenu({
             {t("settings")}
           </Link>
         </DropdownMenuItem>
+        <InstallAppItem />
         <DropdownMenuSeparator />
         <form action={signOut}>
           <button

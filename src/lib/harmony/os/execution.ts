@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createTranslator } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { getProvider } from "@/lib/ai/provider";
 import { consultCompanySkills, formatSkillContext } from "@/lib/company-skills/utilization";
@@ -27,6 +28,26 @@ import { buildWorkItemApprovalPayload } from "@/lib/harmony/autonomy/work-approv
 import type { WorkItem } from "@/types/database";
 
 export type ExecutionOutcome = "completed" | "awaiting_approval" | "blocked";
+
+type OsTranslator = (key: string, values?: Record<string, string | number>) => string;
+
+/**
+ * Translator for the "os" namespace that also works outside a Next request
+ * context. `next-intl/server`'s getTranslations needs request-scoped config;
+ * the standalone event-mesh worker process has none, and governed work-item
+ * execution must be able to run there (autonomous operation). Fall back to a
+ * standalone translator over the default-locale messages in that case.
+ */
+async function getOsTranslator(): Promise<OsTranslator> {
+  try {
+    const t = await getTranslations("os");
+    return (key, values) => t(key as never, values as never);
+  } catch {
+    const messages = (await import("../../../../messages/en.json")).default;
+    const t = createTranslator({ locale: "en", messages, namespace: "os" });
+    return (key, values) => t(key as never, values as never);
+  }
+}
 
 type GithubIntent = {
   capabilityId: string;
@@ -300,7 +321,7 @@ export async function executeWorkItem(
   item: WorkItem,
   opts?: { force?: boolean },
 ): Promise<ExecutionOutcome> {
-  const to = await getTranslations("os");
+  const to = await getOsTranslator();
 
   // Idempotency: never re-run a work item that already completed. Guards against
   // double-execution if both the legacy approval and the new approval_payload for

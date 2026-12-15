@@ -89,6 +89,6 @@ Included in v1:
 
 Deferred after launch:
 
-- Native mobile apps, marketplace, full Opera Business OS, enterprise tenant
+- Native mobile apps, marketplace, enterprise tenant
   administration, multi-product app marketplace, and any duplicate analytics or
   workflow systems that bypass the existing Harmony/Founder OS architecture.

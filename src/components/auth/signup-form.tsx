@@ -1,9 +1,11 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { signUp } from "@/lib/auth/actions";
 import { idleState } from "@/lib/types";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -57,6 +59,26 @@ export function SignupForm() {
         <p id="password-hint" className="text-xs text-muted-foreground">
           {t("signup.passwordHint")}
         </p>
+      </div>
+      <div className="flex items-start gap-3">
+        <Checkbox id="termsAccepted" name="termsAccepted" required className="mt-0.5" />
+        <Label
+          htmlFor="termsAccepted"
+          className="text-sm font-normal leading-6 text-muted-foreground"
+        >
+          {t.rich("signup.acceptTerms", {
+            terms: (chunks) => (
+              <Link href="/terms" className="underline underline-offset-4 hover:text-foreground">
+                {chunks}
+              </Link>
+            ),
+            privacy: (chunks) => (
+              <Link href="/privacy" className="underline underline-offset-4 hover:text-foreground">
+                {chunks}
+              </Link>
+            ),
+          })}
+        </Label>
       </div>
       <SubmitButton className="w-full" pendingLabel={tc("loading")}>
         {t("signup.submit")}

@@ -38,16 +38,12 @@
       "ctaSecondary": "Explorar Harmony"
     },
     "products": {
-      "title": "Una plataforma. Dos sistemas operativos.",
+      "title": "Una plataforma. Un sistema operativo.",
       "subtitle": "AIOS Core impulsa cada producto sobre una única base compartida.",
       "harmony": {
         "tagline": "Sistema Operativo Personal",
         "description": "Organiza tu vida, gestiona objetivos, completa tareas, captura conocimiento y crece con asistencia de IA.",
         "cta": "Entrar a Harmony"
-      },
-      "opera": {
-        "tagline": "Sistema Operativo Empresarial",
-        "description": "Gestiona operaciones, administra el conocimiento de la empresa y acelera el crecimiento. Llegará en una versión futura."
       }
     },
     "principles": {
@@ -201,7 +197,8 @@
       "submit": "Crear cuenta",
       "haveAccount": "¿Ya tienes una cuenta?",
       "passwordHint": "Usa al menos 8 caracteres.",
-      "checkEmail": "Revisa tu correo para confirmar tu cuenta y luego inicia sesión."
+      "checkEmail": "Revisa tu correo para confirmar tu cuenta y luego inicia sesión.",
+      "acceptTerms": "Acepto los <terms>Términos del Servicio</terms> y la <privacy>Política de Privacidad</privacy>."
     },
     "reset": {
       "title": "Restablece tu contraseña",
@@ -228,6 +225,7 @@
       "rateLimit": "Demasiados intentos. Inténtalo más tarde.",
       "validationFailed": "Revisa tus datos e inténtalo de nuevo.",
       "notConfigured": "La autenticación aún no está configurada. Inténtalo en breve.",
+      "termsNotAccepted": "Acepta los Términos del Servicio y la Política de Privacidad para crear tu cuenta.",
       "generic": "Algo salió mal. Inténtalo de nuevo."
     }
   },
@@ -236,6 +234,7 @@
     "settings": "Ajustes",
     "account": "Cuenta",
     "signOut": "Cerrar sesión",
+    "installApp": "Instalar app",
     "menu": "Menú",
     "openMenu": "Abrir menú",
     "sidebar": "Barra lateral de la aplicación",
@@ -1314,5 +1313,10 @@
   },
   "review": {
     "reject": "Rechazar"
+  },
+  "pwa": {
+    "offlineTitle": "No tienes conexión",
+    "offlineBody": "AIOS necesita una conexión a internet para llegar a Harmony y a los datos en vivo de tu espacio de trabajo, así que no se muestra nada desde la caché. Revisa tu conexión e inténtalo de nuevo.",
+    "offlineRetry": "Reintentar"
   }
 }

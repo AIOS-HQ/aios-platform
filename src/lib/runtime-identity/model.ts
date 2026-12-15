@@ -19,7 +19,7 @@ export type RuntimeType = (typeof RUNTIME_TYPES)[number];
 
 export const PROVIDER_DEFAULT_MODELS = {
   openai: "gpt-4o-mini",
-  anthropic: "claude-3-5-haiku-latest",
+  anthropic: "claude-sonnet-5-5",
 } as const;
 
 export type RuntimeConfigurationStatus =

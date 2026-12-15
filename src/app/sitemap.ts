@@ -12,6 +12,7 @@ const PUBLIC_ROUTES = [
   "/help",
   "/privacy",
   "/terms",
+  "/refund",
   "/login",
   "/signup",
 ] as const;

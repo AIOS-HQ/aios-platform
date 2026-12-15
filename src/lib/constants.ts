@@ -12,12 +12,6 @@ export const PRODUCTS = {
     description:
       "Harmony is the AI Chief of Staff for your life and business — it understands what you need, coordinates a workforce of AI specialists behind the scenes, and delivers the result. You work with one intelligence; Harmony handles the rest.",
   },
-  opera: {
-    name: "Opera",
-    tagline: "Business Operating System",
-    description:
-      "Organize operations, manage knowledge, and accelerate growth. (Coming later.)",
-  },
 } as const;
 
 /** AIOS guiding principles — surfaced in marketing + docs. */

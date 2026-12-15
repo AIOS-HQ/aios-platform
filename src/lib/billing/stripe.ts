@@ -156,6 +156,11 @@ export async function createCheckoutSession(opts: {
     cancel_url: opts.cancelUrl,
     client_reference_id: opts.userId,
     allow_promotion_codes: true,
+    // Require explicit Terms of Service acceptance on the Checkout page.
+    // NOTE: Stripe rejects session creation until a Terms of Service URL is
+    // set in the Stripe Dashboard (Settings → Public details), so that
+    // dashboard step must land before checkout goes live.
+    consent_collection: { terms_of_service: "required" },
     line_items: [{ price: opts.priceId, quantity: 1 }],
     subscription_data: subscriptionData,
   };

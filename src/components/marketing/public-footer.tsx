@@ -28,6 +28,7 @@ const FOOTER_COLUMNS: { title: string; links: { href: string; label: string }[] 
       { href: "/help", label: "Help Center" },
       { href: "/privacy", label: "Privacy" },
       { href: "/terms", label: "Terms" },
+      { href: "/refund", label: "Refunds" },
     ],
   },
   {
@@ -70,6 +71,7 @@ export function PublicFooter() {
           <span className="flex gap-4">
             <Link href="/privacy" className="transition-colors hover:text-foreground">Privacy</Link>
             <Link href="/terms" className="transition-colors hover:text-foreground">Terms</Link>
+            <Link href="/refund" className="transition-colors hover:text-foreground">Refunds</Link>
           </span>
         </div>
       </div>

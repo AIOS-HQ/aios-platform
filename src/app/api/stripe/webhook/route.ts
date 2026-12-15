@@ -6,7 +6,11 @@ import {
   isStripeConfigured,
   type StripeSubscription,
 } from "@/lib/billing/stripe";
-import { markSubscriptionDeleted, upsertSubscription } from "@/lib/billing/store";
+import {
+  markSubscriptionDeleted,
+  markSubscriptionPastDue,
+  upsertSubscription,
+} from "@/lib/billing/store";
 
 export const runtime = "nodejs";
 
@@ -57,6 +61,11 @@ export async function POST(request: Request) {
       case "customer.subscription.deleted": {
         const id = typeof obj.id === "string" ? obj.id : null;
         if (id) await markSubscriptionDeleted(id);
+        break;
+      }
+      case "invoice.payment_failed": {
+        const subId = typeof obj.subscription === "string" ? obj.subscription : null;
+        if (subId) await markSubscriptionPastDue(subId);
         break;
       }
       default:
