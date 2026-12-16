@@ -8,4 +8,4 @@
  * always be identified later. Bump it whenever the legal copy changes
  * materially; existing acceptance records keep the version they accepted.
  */
-export const TERMS_VERSION = "2026-12-15";
+export const TERMS_VERSION = "2026-12-16";

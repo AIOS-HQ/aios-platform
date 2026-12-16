@@ -24,7 +24,7 @@ const SECTIONS = [
   },
   {
     title: "4. Subscriptions, billing, and taxes",
-    body: "Paid plans are billed in advance on a recurring monthly basis through our payment processor, [PAYMENT PROCESSOR — the code is built on Stripe; switching to Paddle is an [ALEX DECISION]]. Card details are processed by the processor and are never stored on our servers. Plan names, features, and prices are those shown at checkout or in your pilot offer. The pilot price for your cohort is [PRICE — ALEX DECISION] per month, plus any setup fee stated in your offer. If a plan includes a free trial, billing begins when the trial ends unless you cancel before it ends. Failed payments may lead to suspension after a grace period and notice. Prices may change for future billing periods with at least 30 days' notice. You are responsible for any taxes applicable to your purchase, other than taxes on our income. Refunds are governed by the Refund Policy (/refund).",
+    body: "Paid plans are billed in advance on a recurring monthly basis through our payment processor, Stripe. Card details are processed by Stripe and are never stored on our servers. Plan names, features, and prices are those shown at checkout: Starter is $19 per month, Professional is $49 per month, and Business is $99 per month; Enterprise pricing is custom and arranged with us directly. Each self-serve plan includes a 14-day free trial; billing begins when the trial ends unless you cancel before it ends. Failed payments may lead to suspension after a grace period and notice. Prices may change for future billing periods with at least 30 days' notice. You are responsible for any taxes applicable to your purchase, other than taxes on our income. Refunds are governed by the Refund Policy (/refund).",
   },
   {
     title: "5. AI output — your responsibility to review",
@@ -68,7 +68,7 @@ const SECTIONS = [
   },
   {
     title: "15. Governing law",
-    body: "[ALEX DECISION: governing law and venue. Drafted as: the laws of the Dominican Republic, with the courts of Santo Domingo, Dominican Republic as venue — confirm or replace before publication.]",
+    body: "These terms are governed by the laws of the Dominican Republic. Any dispute arising out of or relating to the service or these terms will be brought in the courts of Santo Domingo, Dominican Republic.",
   },
   {
     title: "16. Changes to these terms",
@@ -76,7 +76,7 @@ const SECTIONS = [
   },
   {
     title: "17. General",
-    body: "These terms, the Privacy Policy, the Refund Policy, and your pilot offer are the entire agreement for the beta. If a provision is unenforceable, the rest stand. You may not assign these terms without our consent; we may assign them in connection with a sale of the business. Questions: [CONTACT EMAIL]",
+    body: "These terms, the Privacy Policy, the Refund Policy, and your pilot offer are the entire agreement for the beta. If a provision is unenforceable, the rest stand. You may not assign these terms without our consent; we may assign them in connection with a sale of the business. Questions: baez736@yahoo.com",
   },
 ];
 
@@ -92,14 +92,14 @@ export default function TermsPage() {
               Terms of Service
             </h1>
             <p className="mt-5 max-w-2xl text-pretty text-lg text-muted-foreground">
-              DRAFT — FOR ALEX&apos;S REVIEW ONLY. NOT LEGAL ADVICE, NOT YET IN FORCE. Every
-              [PLACEHOLDER] and [ALEX DECISION] in this text must be resolved before it is
-              published.
+              These terms govern your use of AIOS during the Founder Beta. By creating an
+              account or using the service, you agree to them.
             </p>
             <p className="mt-3 text-xs text-muted-foreground">
-              Effective date: [EFFECTIVE DATE] · Operator: [COMPANY NAME] (&quot;AIOS&quot;,
-              &quot;we&quot;, &quot;us&quot;), [COMPANY ADDRESS], Dominican Republic · Contact:
-              [CONTACT EMAIL] · Document version: {TERMS_VERSION}
+              Effective date: December 16, 2026 · Operator: NOVA MULTISERVICES SOLUTIONS LLC
+              (&quot;AIOS&quot;, &quot;we&quot;, &quot;us&quot;), Avenida Constitución 43, San
+              Cristóbal 91000, Dominican Republic · Contact: baez736@yahoo.com · Document version:{" "}
+              {TERMS_VERSION}
             </p>
           </div>
         </section>

@@ -20,7 +20,7 @@ const SECTIONS = [
   },
   {
     title: "14-day first-purchase guarantee",
-    body: "If AIOS is not for you, email [CONTACT EMAIL] within 14 days of your first paid charge and we will refund that charge in full — no forms, no exit interview. (If your plan started with a free trial, the 14 days run from the first charge after the trial.)",
+    body: "If AIOS is not for you, email baez736@yahoo.com within 14 days of your first paid charge and we will refund that charge in full — no forms, no exit interview. (If your plan started with a free trial, the 14 days run from the first charge after the trial.)",
   },
   {
     title: "No partial-month refunds after the guarantee",
@@ -32,7 +32,7 @@ const SECTIONS = [
   },
   {
     title: "Setup fees",
-    body: "Any one-time setup/onboarding fee is refundable only under the 14-day first-purchase guarantee in point 3. [ALEX DECISION: confirm — applies only if the pilot charges a setup fee.]",
+    body: "Any one-time setup/onboarding fee, if your offer includes one, is refundable only under the 14-day first-purchase guarantee above.",
   },
   {
     title: "How refunds are paid",
@@ -44,7 +44,7 @@ const SECTIONS = [
   },
   {
     title: "Questions",
-    body: "Questions about this policy: [CONTACT EMAIL]",
+    body: "Questions about this policy: baez736@yahoo.com",
   },
 ];
 
@@ -60,13 +60,12 @@ export default function RefundPage() {
               Refund Policy
             </h1>
             <p className="mt-5 max-w-2xl text-pretty text-lg text-muted-foreground">
-              DRAFT — FOR ALEX&apos;S REVIEW ONLY. NOT YET IN FORCE. This refund policy for the
-              AIOS Founder Beta is an [ALEX DECISION] and should be finalized before production
-              launch.
+              This policy explains how cancellations and refunds work for AIOS subscriptions
+              during the Founder Beta.
             </p>
             <p className="mt-3 text-xs text-muted-foreground">
-              Effective date: [EFFECTIVE DATE] · Operator: [COMPANY NAME] — contact: [CONTACT
-              EMAIL] · Document version: {TERMS_VERSION}
+              Effective date: December 16, 2026 · Operator: NOVA MULTISERVICES SOLUTIONS LLC —
+              contact: baez736@yahoo.com · Document version: {TERMS_VERSION}
             </p>
           </div>
         </section>

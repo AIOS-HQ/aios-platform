@@ -119,13 +119,27 @@ describe("signup acceptance wiring", () => {
 });
 
 describe("legal pages", () => {
-  it("publishes a /refund page with the draft's decision markers intact", () => {
-    expect(refundPage).toContain("[ALEX DECISION");
-    expect(refundPage).toContain("[EFFECTIVE DATE]");
-    expect(refundPage).toContain("[COMPANY NAME]");
-    expect(refundPage).toContain("[CONTACT EMAIL]");
+  it("publishes a /refund page with the legal configuration filled in", () => {
+    expect(refundPage).not.toContain("[ALEX DECISION");
+    expect(refundPage).not.toContain("[EFFECTIVE DATE]");
+    expect(refundPage).not.toContain("[COMPANY NAME]");
+    expect(refundPage).not.toContain("[CONTACT EMAIL]");
+    expect(refundPage.replace(/\s+/g, " ")).toContain("NOVA MULTISERVICES SOLUTIONS LLC");
     expect(refundPage).toContain("14-day first-purchase guarantee");
     expect(refundPage).toContain("Cancel anytime");
+  });
+
+  it("publishes terms and privacy with no unresolved decision markers", () => {
+    for (const page of [termsPage, privacyPage]) {
+      expect(page).not.toContain("[ALEX DECISION");
+      expect(page).not.toContain("[EFFECTIVE DATE]");
+      expect(page).not.toContain("[COMPANY NAME]");
+      expect(page).not.toContain("[CONTACT EMAIL]");
+      // JSX wraps header text across lines; compare on normalized whitespace.
+      expect(page.replace(/\s+/g, " ")).toContain("NOVA MULTISERVICES SOLUTIONS LLC");
+    }
+    expect(termsPage).toContain("laws of the Dominican Republic");
+    expect(privacyPage).toContain("five (5) years");
   });
 
   it("shares the single TERMS_VERSION constant across the legal pages", () => {
