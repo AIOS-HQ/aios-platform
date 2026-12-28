@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
 import {
   appendSkillContext,
@@ -468,6 +469,14 @@ export async function sendAgentMessage(params: {
       sourceId: message.id,
     });
   }
+  // The Event Mesh workforce dispatcher dead-letters any task event that
+  // arrives without an execution identity, so stamp one at publish time:
+  // reuse the identity the canonical envelope already carries when there
+  // is one, otherwise mint a fresh id for this execution.
+  const executionId =
+    asString(message.context?.executionId) ??
+    readCanonicalWorkforceEnvelope(message)?.envelopeId ??
+    randomUUID();
   await publishAiosEventBestEffort(eventForReference({
     eventType: kind === "task" ? "workforce.task.created" : "workforce.message.sent",
     userId: params.userId,
@@ -486,6 +495,7 @@ export async function sendAgentMessage(params: {
     context: {
       traceSource: "a2a",
       gated,
+      executionId,
     },
   }));
   if (gated) {

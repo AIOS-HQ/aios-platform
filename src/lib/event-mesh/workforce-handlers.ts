@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import { emitActivity } from "@/lib/harmony/os/events";
 import {
   readCanonicalWorkforceEnvelope,
@@ -49,7 +49,7 @@ type DispatchOutcome = {
 };
 
 async function loadAgentMessage(userId: string, messageId: string): Promise<AgentMessage | null> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("agent_messages")
     .select("*")
@@ -81,7 +81,7 @@ async function saveEnvelopeState(
     envelope,
     correlationId: envelope.trace.correlationId,
   };
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   await supabase
     .from("agent_messages")
     .update({ context })
@@ -90,7 +90,7 @@ async function saveEnvelopeState(
 }
 
 async function markMessageStatus(userId: string, messageId: string, status: AgentMessage["status"], outcome?: string): Promise<boolean> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("agent_messages")
     .update({ status, ...(outcome ? { outcome: outcome.slice(0, 8000) } : {}) })
@@ -191,7 +191,7 @@ function extractCatalystConnectorMapping(message: AgentMessage): {
 }
 
 async function loadHarmonyWorkItem(userId: string, companyId: string, workItemId: string): Promise<Record<string, unknown> | null> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("work_items")
     .select("*")
@@ -467,7 +467,7 @@ async function dispatchToWorkerRuntime(message: AgentMessage, event: EventDelive
       };
     }
     try {
-      const supabase = await createClient();
+      const supabase = await createWorkforceClient();
       const { data: convData } = await supabase
         .from("conversations")
         .select("id, channel_id, company_id")
@@ -563,7 +563,7 @@ async function dispatchToWorkerRuntime(message: AgentMessage, event: EventDelive
     // provider, with its own approval gates inside).
     try {
       const { executeWorkItem } = await import("@/lib/harmony/os/execution");
-      const supabase = await createClient();
+      const supabase = await createWorkforceClient();
       const outcome = await executeWorkItem(supabase, message.user_id, item as unknown as WorkItem);
       if (outcome === "completed") {
         return {

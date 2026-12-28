@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getEventMesh } from "@/lib/event-mesh/config";
+import { markEventMeshWorkerProcess } from "@/lib/event-mesh/workforce-client";
 import { createWorkforceEventConsumer } from "@/lib/event-mesh/workforce-handlers";
 import type { EventMesh, EventMeshConsumer, EventMeshWorkerOptions, HealthResult } from "@/lib/event-mesh/types";
 
@@ -70,6 +71,10 @@ export function createEventMeshWorker(input: {
 }
 
 export async function runEventMeshWorker(): Promise<void> {
+  // The standalone worker runs outside any Next request scope, so the
+  // workforce handlers must resolve the service-role Supabase client
+  // instead of the cookie-bound one (see workforce-client.ts).
+  markEventMeshWorkerProcess();
   const worker = createEventMeshWorker();
   await worker.start();
   const shutdown = async () => {
