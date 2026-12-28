@@ -62,3 +62,37 @@ export interface HarmonyChannelAdapter {
   parseInbound(request: Request): Promise<AccessInboundMessage | null>;
   formatReply(reply: AccessReply): Response;
 }
+
+/**
+ * Outbound channels (WhatsApp, Telegram, email) cannot return Harmony's
+ * reply in the webhook HTTP response — the platform expects a bare
+ * acknowledgement and delivers messages through its own API. Adapters
+ * for those channels additionally expose:
+ *
+ * - `recipientOf`: the channel-side address (phone number, chat id,
+ *   email address) the reply must be delivered to, extracted from the
+ *   inbound request.
+ * - `sendReply`: deliver the reply through the channel's API. Returns
+ *   false when delivery fails or the channel is unconfigured; the route
+ *   still acknowledges the webhook (execution is not idempotent across
+ *   platform retries, so a failed delivery is logged, never retried by
+ *   inviting a duplicate instruction).
+ *
+ * `formatReply` on an outbound adapter returns the platform
+ * acknowledgement response.
+ */
+export interface OutboundChannelAdapter extends HarmonyChannelAdapter {
+  recipientOf(request: Request): Promise<string | null>;
+  sendReply(
+    recipient: string,
+    reply: AccessReply,
+    context?: { subject?: string | null },
+  ): Promise<boolean>;
+}
+
+/** Env-configuration state for a channel: which variables are missing. */
+export interface ChannelConfig {
+  configured: boolean;
+  /** Names (never values) of the env vars the channel still needs. */
+  missingEnv: string[];
+}
