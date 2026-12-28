@@ -1,5 +1,6 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import { createClient } from "@/lib/supabase/server";
@@ -9,6 +10,7 @@ import { uniqueSlug } from "@/lib/harmony/os/slug";
 import { buildStandardDepartmentSeed } from "@/lib/harmony/os/seed";
 import { emitActivity } from "@/lib/harmony/os/events";
 import { listCompanies } from "@/lib/data/os/companies";
+import { ACTIVE_COMPANY_COOKIE } from "@/lib/company/active-company";
 import { DOMAINS } from "@/lib/harmony/os/catalog";
 import type { ActionState } from "@/lib/types";
 import type { Company, CompanyDomain } from "@/types/database";
@@ -108,4 +110,29 @@ export async function createCompany(
   revalidatePath("/harmony");
   revalidatePath("/harmony/companies");
   return { status: "success", message: t("saved") };
+}
+
+/**
+ * Persist the header switcher's company selection (the aios_active_company
+ * cookie) — the durable half of the ONE active-company mechanism. Passing
+ * null clears the selection ("All companies"); resolution then falls back to
+ * the user's first company. Only the user's own companies can be selected.
+ */
+export async function setActiveCompany(companyId: string | null): Promise<void> {
+  const user = await requireUser();
+  const store = await cookies();
+  if (!companyId) {
+    store.delete(ACTIVE_COMPANY_COOKIE);
+    revalidatePath("/", "layout");
+    return;
+  }
+  const companies = await listCompanies();
+  if (!companies.some((c) => c.id === companyId && c.user_id === user.id)) return;
+  store.set(ACTIVE_COMPANY_COOKIE, companyId, {
+    path: "/",
+    sameSite: "lax",
+    httpOnly: true,
+    maxAge: 60 * 60 * 24 * 365,
+  });
+  revalidatePath("/", "layout");
 }

@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/auth/user";
 import { getProfile } from "@/lib/data/profile";
 import { isFounderUser } from "@/lib/auth/roles";
 import { listCompanies } from "@/lib/data/os/companies";
+import { getActiveCompanyPreference } from "@/lib/company/active-company";
 import {
   countPendingApprovals,
   countUnreadLifeOperatorMessages,
@@ -28,9 +29,10 @@ export default async function AppLayout({
   // Harmony experience and never load founder-only data.
   const isFounder = isFounderUser(user.email, profile?.role);
 
-  const [companies, unreadLifeOperatorMessages] = await Promise.all([
+  const [companies, unreadLifeOperatorMessages, activeCompanyId] = await Promise.all([
     listCompanies(),
     countUnreadLifeOperatorMessages(),
+    getActiveCompanyPreference(),
   ]);
 
   // Governance signals power founder-only nav badges; skip the queries entirely
@@ -60,6 +62,7 @@ export default async function AppLayout({
       profilePhotoUrl={profilePhotoUrl}
       isFounder={isFounder}
       companies={companies.map((c) => ({ id: c.id, name: c.name, slug: c.slug }))}
+      activeCompanyId={activeCompanyId}
       pendingApprovals={pendingApprovals}
       unreadLifeOperatorMessages={unreadLifeOperatorMessages}
       riskCount={riskCount}

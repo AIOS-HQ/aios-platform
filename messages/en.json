@@ -1011,6 +1011,11 @@
     "cta": "Create your company",
     "back": "Back to my dashboard"
   },
+  "operatorGate": {
+    "title": "Operator-only section",
+    "description": "The Developer Platform is where the platform operator configures connector credentials and integration plumbing for the whole AIOS deployment. It isn't part of a company workspace, so company accounts can't open it — nothing about your company is missing or broken.",
+    "back": "Back to my dashboard"
+  },
   "tasks": {
     "title": "Tasks",
     "subtitle": "Capture what needs doing and track it to done.",

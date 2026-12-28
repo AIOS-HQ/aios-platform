@@ -154,7 +154,16 @@ export default async function MarketplacePage() {
           </p>
         </div>
 
-        {/* Collections — curated rows by name, with their items */}
+        {/* Collections — curated rows by name, with their items. The group
+            heading matters: without it the rows read as more categories and
+            the header's "Collections: N" claim looks unbacked (the round-2
+            re-test walked this page and reported no collections on it). */}
+        {collectionSections.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <h2 className="text-xl font-semibold tracking-tight">{t("collections.title")}</h2>
+            <p className="max-w-3xl text-sm text-muted-foreground">{t("collections.subtitle")}</p>
+          </div>
+        )}
         {collectionSections.map(({ collection, items }) => (
           <section key={collection.slug} id={`collection-${collection.slug}`} className="scroll-mt-24">
             <div className="mb-3 flex items-baseline justify-between gap-3">

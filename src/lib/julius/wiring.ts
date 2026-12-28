@@ -9,6 +9,7 @@ import {
   type JuliusKind,
 } from "@/lib/julius/service";
 import { getAiosAgent } from "@/lib/workforce/registry";
+import { getActiveCompanyPreference } from "@/lib/company/active-company";
 
 /**
  * Julius wiring — the agent-facing API into the AIOS organizational brain.
@@ -20,11 +21,19 @@ import { getAiosAgent } from "@/lib/workforce/registry";
  * bleeds into another. Degrades gracefully until the Julius migration is applied.
  */
 
-/** Resolve the founder's primary company id (first available). Null if none. */
+/**
+ * Resolve the founder's active company id: the durable switcher selection
+ * (aios_active_company cookie) when it names a company the user owns, else
+ * their first company. Null if none. This is the single resolution rule the
+ * header switcher's label mirrors, so display and action never split.
+ */
 export async function resolvePrimaryCompanyId(): Promise<string | null> {
   try {
     const companies = await listCompanies();
-    return companies.length > 0 ? companies[0].id : null;
+    if (companies.length === 0) return null;
+    const preferred = await getActiveCompanyPreference();
+    if (preferred && companies.some((c) => c.id === preferred)) return preferred;
+    return companies[0].id;
   } catch (e) {
     console.error("[julius/wiring] resolvePrimaryCompanyId", e);
     return null;

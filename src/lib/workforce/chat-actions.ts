@@ -6,6 +6,10 @@ import { requireUser } from "@/lib/auth/user";
 import { currentUserIsAdmin } from "@/lib/auth/roles";
 import { resolvePrimaryCompanyId } from "@/lib/julius/wiring";
 import { recordAgentChatExchange, sendAgentChat } from "@/lib/workforce/chat";
+import {
+  classifyMasonMessage,
+  isMasonExecutionRequest,
+} from "@/lib/workforce/mason-intent";
 import { getAiosAgent } from "@/lib/workforce/registry";
 import { handleMasonEngineeringMessage } from "@/lib/workforce/mason-action";
 import { masonRuntimeHealth } from "@/lib/harmony/code/mason-production-runtime";
@@ -19,35 +23,7 @@ import {
 import { LIMITS, exceedsLimits } from "@/lib/limits";
 import type { ActionState } from "@/lib/types";
 
-function isReadOnlyMasonConversation(message: string): boolean {
-  const text = message.toLowerCase();
-  const readOnlySignals = [
-    /\brespond\s+only\b/,
-    /\backnowledge\b/,
-    /\bexplain\b/,
-    /\bstatus\b/,
-    /\bhealth\b/,
-    /\bread[- ]?only\b/,
-    /\bdiagnostic\s+only\b/,
-    /\bdo\s+not\s+execute\b/,
-    /\bdo\s+not\s+use\s+tools\b/,
-    /\bdo\s+not\s+deploy\b/,
-  ];
 
-  const mutationSignals = [
-    /\bdeploy\s+to\s+production\b/,
-    /\bcreate\s+(?:a\s+)?branch\b/,
-    /\bopen\s+(?:a\s+)?(?:pr|pull\s+request)\b/,
-    /\bcommit\b/,
-    /\bmerge\b/,
-    /\bmodify\s+code\b/,
-    /\bedit\s+file\b/,
-    /\bwrite\s+code\b/,
-  ];
-
-  return readOnlySignals.some((pattern) => pattern.test(text))
-    && !mutationSignals.some((pattern) => pattern.test(text));
-}
 
 /** Founder sends a message to an AIOS agent; Mason messages enter the engineering runtime path. */
 export async function sendAgentChatAction(
@@ -109,7 +85,8 @@ export async function sendAgentChatAction(
     });
 
     if (agent === "mason") {
-      const readOnly = isReadOnlyMasonConversation(message);
+      const intent = classifyMasonMessage(message);
+      const readOnly = intent === "read_only";
       await logMasonChatPhase("mason_chat_readonly_guard_evaluated", {
         correlationId,
         userId,
@@ -117,10 +94,15 @@ export async function sendAgentChatAction(
         executionId,
         agentKey: agent,
         readonlyGuardResult: readOnly,
-        functionName: "isReadOnlyMasonConversation",
+        functionName: "classifyMasonMessage",
       });
 
-      const intentCategory = readOnly ? "conversation_read_only" : "engineering_mutation";
+      const intentCategory =
+        intent === "read_only"
+          ? "conversation_read_only"
+          : intent === "execution"
+            ? "engineering_mutation"
+            : "conversation";
       await logMasonChatPhase("mason_chat_intent_classified", {
         correlationId,
         userId,
@@ -183,6 +165,47 @@ export async function sendAgentChatAction(
 
         revalidatePath(`/harmony/workforce/${agent}`);
 
+        return { status: "success", message: "" };
+      }
+
+      if (!isMasonExecutionRequest(message)) {
+        // Conversation lane: questions and plain code-writing asks are
+        // answered in chat exactly like the other agents — no execution, so
+        // no founder/approval gate applies. (Before this lane existed, every
+        // non-read-only Mason message fell into the engineering path below
+        // and non-founder owners got the generic error even for "write a
+        // debounce function".)
+        await logMasonChatPhase("mason_chat_path_selected", {
+          correlationId,
+          userId,
+          companyId,
+          executionId,
+          agentKey: agent,
+          intentCategory,
+          readonlyGuardResult: false,
+          selectedPath: "conversation",
+          functionName: "sendAgentChatAction",
+        });
+
+        const ok = await sendAgentChat({ userId, companyId, agent, message });
+        if (!ok) return { status: "error", message: t("errors.generic") };
+
+        currentPhase = "mason_chat_response_returned";
+        await logMasonChatPhase(currentPhase, {
+          correlationId,
+          userId,
+          companyId,
+          executionId,
+          agentKey: agent,
+          intentCategory,
+          readonlyGuardResult: false,
+          selectedPath: "conversation",
+          functionName: "sendAgentChatAction",
+        }, {
+          actionStatus: "success",
+        });
+
+        revalidatePath(`/harmony/workforce/${agent}`);
         return { status: "success", message: "" };
       }
 

@@ -9,7 +9,7 @@
  */
 
 import type { Catalog, MarketplaceItem } from "./types";
-import { averageRating, isPublicInstallable } from "./registry";
+import { averageRating } from "./registry";
 import { recommendForProfile, type CompanyProfileSignal } from "./intelligence";
 
 export interface Collection {
@@ -38,7 +38,16 @@ const RECENT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const NEW_WINDOW_MS = 45 * 24 * 60 * 60 * 1000;
 
 function publicPool(catalog: Catalog): MarketplaceItem[] {
-  return Object.values(catalog).filter(isPublicInstallable);
+  // Display pool: every item in the caller's catalog. The catalog is already
+  // visibility-scoped by RLS (the owner's own items + public items), and the
+  // category sections of the marketplace page render all of it — collections
+  // are shelves over that same shelf stock. Filtering here with
+  // isPublicInstallable (an install-governance rule: unverified PUBLIC items
+  // may not be installed) silently emptied every collection whenever the
+  // public catalog carried unverified items, even though those same items
+  // rendered — and were counted — further down the page. Installability
+  // stays enforced by the install engine, not by display rows.
+  return Object.values(catalog);
 }
 
 function byIds(pool: MarketplaceItem[], ids: string[]): MarketplaceItem[] {

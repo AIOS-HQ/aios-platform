@@ -45,7 +45,7 @@ describe("company creation reachability (defect #6)", () => {
 
   it("renders the company switcher for every user, not just founders", () => {
     const shell = readSource("src/components/app/app-shell.tsx");
-    expect(shell).toContain("<CompanySwitcher companies={companies} />");
+    expect(shell).toContain("<CompanySwitcher companies={companies} selectedCompanyId={activeCompanyId} />");
     expect(shell).not.toContain("isFounder && <CompanySwitcher");
   });
 });

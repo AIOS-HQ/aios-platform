@@ -2,7 +2,7 @@ import "server-only";
 
 import { getEnvelope } from "@/lib/company/envelope";
 import { loadCatalog, loadInstallState, loadGlobalInstallCounts } from "./persistence";
-import { averageRating, latestVersion } from "./registry";
+import { averageRating, installableVersions, latestVersion } from "./registry";
 import { categoryForKind } from "./categories";
 import type { Catalog, MarketplaceItem } from "./types";
 import { recommendForProfile, type CompanyProfileSignal, type ProfileRecommendations } from "./intelligence";
@@ -111,6 +111,77 @@ export function detailHrefForItem(it: MarketplaceItem): string | undefined {
     return `/harmony/marketplace/packs/${it.slug}`;
   }
   return undefined;
+}
+
+export interface PackContentEntry {
+  /** Resolved catalog id when the dependency resolves, else the raw reference. */
+  id: string;
+  name: string;
+  kind: string;
+  range: string;
+  href?: string;
+}
+
+/**
+ * Resolve a pack's contents ("What's inside") against the catalog.
+ *
+ * The round-1 page read ONLY the latest version's dependencies — and packs
+ * whose dependencies were recorded on an earlier version (a re-publish that
+ * didn't carry them forward) rendered "What's inside: None" despite having
+ * dependencies in the catalog. Resolution here unions dependencies across
+ * ALL of the pack's versions (newest first), tolerates the stored shapes
+ * (objects keyed by itemId / id / slug, or bare string references), and
+ * resolves each reference by catalog id or slug so entries link to their
+ * own detail pages. Pure.
+ */
+export function resolvePackContents(
+  item: MarketplaceItem,
+  catalog: Catalog,
+): PackContentEntry[] {
+  const bySlug = new Map(Object.values(catalog).map((i) => [i.slug, i]));
+  // Newest installable versions first, then any remaining (yanked) ones.
+  const orderedVersions = [
+    ...installableVersions(item)
+      .map((v) => item.versions.find((iv) => iv.version === v))
+      .filter((v): v is NonNullable<typeof v> => Boolean(v)),
+    ...item.versions.filter((iv) => iv.yanked),
+  ];
+
+  const seen = new Set<string>();
+  const entries: PackContentEntry[] = [];
+  for (const version of orderedVersions) {
+    const rawDeps = (version.dependencies ?? []) as unknown[];
+    for (const raw of rawDeps) {
+      let ref: string | undefined;
+      let range = "*";
+      let kind: string | undefined;
+      if (typeof raw === "string") {
+        ref = raw;
+      } else if (raw && typeof raw === "object") {
+        const dep = raw as { itemId?: unknown; id?: unknown; slug?: unknown; range?: unknown; kind?: unknown };
+        ref =
+          (typeof dep.itemId === "string" && dep.itemId) ||
+          (typeof dep.id === "string" && dep.id) ||
+          (typeof dep.slug === "string" && dep.slug) ||
+          undefined;
+        if (typeof dep.range === "string" && dep.range) range = dep.range;
+        if (typeof dep.kind === "string" && dep.kind) kind = dep.kind;
+      }
+      if (!ref) continue;
+      const target = catalog[ref] ?? bySlug.get(ref);
+      const key = target?.id ?? ref;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push({
+        id: target?.id ?? ref,
+        name: target?.name ?? ref,
+        kind: target?.kind ?? kind ?? item.kind,
+        range,
+        href: target ? detailHrefForItem(target) : undefined,
+      });
+    }
+  }
+  return entries;
 }
 
 /** Map a live MarketplaceItem to the storefront card's DisplayItem shape. Pure. */

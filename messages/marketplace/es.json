@@ -3,6 +3,10 @@
     "title": "Marketplace",
     "subtitle": "Instala trabajadores IA, departamentos, habilidades, conectores y paneles — o despliega una empresa autónoma completa.",
     "browse": "Explorar",
+    "collections": {
+      "title": "Colecciones",
+      "subtitle": "Estantes seleccionados del catálogo en vivo: las filas detrás del conteo de Colecciones."
+    },
     "itemsCount": "{count} elementos",
     "empty": "Aún no hay elementos aquí — próximamente.",
     "trust": "Cada elemento está versionado, verificado, valorado y consciente de dependencias — instalable, actualizable y con reversión segura.",

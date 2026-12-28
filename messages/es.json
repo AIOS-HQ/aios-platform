@@ -1011,6 +1011,11 @@
     "cta": "Crear tu empresa",
     "back": "Volver a mi panel"
   },
+  "operatorGate": {
+    "title": "Sección solo para el operador",
+    "description": "La Plataforma de Desarrollador es donde el operador de la plataforma configura las credenciales de los conectores y la infraestructura de integraciones de todo el despliegue de AIOS. No forma parte del espacio de trabajo de una empresa, por lo que las cuentas de empresa no pueden abrirla; no falta nada en tu empresa ni hay nada roto.",
+    "back": "Volver a mi panel"
+  },
   "tasks": {
     "title": "Tareas",
     "subtitle": "Captura lo que hay que hacer y llévalo hasta el final.",

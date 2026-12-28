@@ -131,7 +131,7 @@ export function WorkDialog({
               name="description"
               defaultValue={workItem?.description ?? ""}
               maxLength={LIMITS.description}
-              rows={2}
+              rows={10}
             />
           </div>
 

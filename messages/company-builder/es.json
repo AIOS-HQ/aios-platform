@@ -2,6 +2,101 @@
   "companyBuilder": {
     "title": "Constructor de Empresas",
     "subtitle": "Despliega una empresa autónoma completa en cinco pasos guiados.",
+    "phase2": {
+      "title": "Sesión de Estrategia Ejecutiva",
+      "subtitle": "Harmony guía una conversación enfocada para comprender la dirección de tu empresa.",
+      "guidance": "Comparte respuestas concisas; Harmony las convertirá en un informe ejecutivo estratégico.",
+      "progress": "Pregunta {current} de {total} · {percent}% completado",
+      "summaryTitle": "Comprensión actual",
+      "previewTitle": "Informe Ejecutivo",
+      "previewSubtitle": "Una narrativa estratégica de cómo AIOS abordaría la construcción de tu empresa.",
+      "emptyPreview": "Completa la conversación de estrategia para generar el informe ejecutivo de Harmony.",
+      "actions": {
+        "preview": "Generar Informe Ejecutivo"
+      },
+      "prompts": {
+        "vision": "¿Qué tipo de negocio debería ayudarte Harmony a construir?",
+        "industry": "¿Qué contexto de industria deberíamos priorizar?",
+        "services": "¿Qué productos o servicios debería ofrecer primero esta empresa?",
+        "customers": "¿Quiénes son los segmentos de clientes prioritarios?",
+        "goals": "¿Qué resultados importan más en la fase 1?",
+        "scale": "¿Qué objetivo de escala es más importante a corto plazo?",
+        "geography": "¿A qué mercados debería atender primero esta empresa?",
+        "differentiation": "¿Cómo debería diferenciarse este negocio de las alternativas?",
+        "operations": "¿Qué preferencias operativas deberían guiar la ejecución?"
+      },
+      "placeholders": {
+        "vision": "Ejemplo: Construir una consultora de operaciones de ingresos recurrentes para líderes de crecimiento de pymes.",
+        "industry": "Ejemplo: Legal, Salud, SaaS",
+        "list": "Lista separada por comas",
+        "scale": "Ejemplo: Alcanzar 100 clientes activos en el primer año",
+        "geography": "Ejemplo: EE. UU. y Latinoamérica",
+        "differentiation": "Ejemplo: Apoyo estratégico premium con tiempos de respuesta más rápidos"
+      },
+      "briefing": {
+        "executiveSummaryTitle": "Resumen Ejecutivo",
+        "strategicInsightsTitle": "Perspectivas Estratégicas",
+        "opportunitiesTitle": "Oportunidades Clave",
+        "risksTitle": "Riesgos Principales",
+        "recommendedPrioritiesTitle": "Prioridades Recomendadas",
+        "alternativeStrategiesTitle": "Estrategias Alternativas",
+        "strategicOptionsTitle": "Opciones Estratégicas",
+        "comparativeAnalysisTitle": "Análisis Comparativo",
+        "recommendedStrategyTitle": "Estrategia Recomendada",
+        "executiveDecisionSummaryTitle": "Resumen de la Decisión Ejecutiva",
+        "capabilitySummaryTitle": "Resumen de Capacidades",
+        "capabilityMapTitle": "Mapa de Capacidades",
+        "marketplaceReuseSummaryTitle": "Resumen de Reutilización del Marketplace",
+        "capabilityGapsTitle": "Brechas de Capacidades",
+        "recommendedBuildSequenceTitle": "Secuencia de Construcción Recomendada",
+        "optionComplexity": "Complejidad",
+        "optionHorizon": "Horizonte temporal",
+        "optionConfidence": "Confianza",
+        "marketplaceFindingsTitle": "Hallazgos de Inteligencia del Marketplace",
+        "confidenceTitle": "Evaluación de Confianza",
+        "nextDecisionsTitle": "Próximas Decisiones Ejecutivas",
+        "approvalBoundary": "La ejecución permanece bloqueada en el límite de aprobación: {state}.",
+        "none": "Aún no hay una señal clara"
+      }
+    },
+    "phase1": {
+      "requestTitle": "Describe la Intención de tu Empresa",
+      "requestSubtitle": "Captura la intención del cliente en una solicitud estructurada de construcción de empresa.",
+      "previewTitle": "Vista Previa de la Ejecución",
+      "previewSubtitle": "Previsualiza cómo AIOS abordaría esta solicitud usando la Inteligencia del Marketplace.",
+      "emptyPreview": "Crea una solicitud de construcción para ver una vista previa. La ejecución está detenida en espera de aprobación.",
+      "structuredRequest": "Solicitud Estructurada de Construcción de Empresa",
+      "executionPreview": "Enfoque de ejecución (solo vista previa)",
+      "fields": {
+        "description": "Descripción de la empresa",
+        "goals": "Objetivos",
+        "industry": "Industria",
+        "services": "Servicios / productos",
+        "customers": "Clientes objetivo",
+        "preferences": "Preferencias operativas"
+      },
+      "placeholders": {
+        "description": "Ejemplo: Construir una empresa de servicios centrada en operaciones de cumplimiento recurrentes.",
+        "industry": "Ejemplo: Salud, Legal, SaaS",
+        "list": "Lista separada por comas"
+      },
+      "actions": {
+        "createRequest": "Crear Solicitud de Construcción"
+      },
+      "labels": {
+        "industry": "Industria",
+        "mode": "Modo",
+        "actionRequired": "Acción requerida",
+        "approval": "Aprobación",
+        "marketplaceSignals": "Señales de inteligencia del Marketplace",
+        "workers": "Trabajadores recomendados",
+        "departments": "Departamentos recomendados",
+        "connectors": "Conectores recomendados",
+        "templates": "Plantillas coincidentes",
+        "bundles": "Paquetes recomendados",
+        "notes": "Notas de ejecución"
+      }
+    },
     "steps": ["Plantilla", "Industria", "Herramientas", "Departamentos", "Revisar y desplegar"],
     "subsystems": [
       "Harmony",

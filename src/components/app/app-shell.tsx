@@ -12,6 +12,7 @@ export function AppShell({
   initials,
   profilePhotoUrl,
   companies,
+  activeCompanyId = null,
   isFounder = false,
   pendingApprovals = 0,
   unreadLifeOperatorMessages = 0,
@@ -25,6 +26,8 @@ export function AppShell({
   initials: string;
   profilePhotoUrl?: string | null;
   companies: { id: string; name: string; slug: string }[];
+  /** Durable switcher selection (aios_active_company cookie), if any. */
+  activeCompanyId?: string | null;
   /** Founder/admin: unlocks the Founder OS nav. */
   isFounder?: boolean;
   /** Pending approvals count → rendered as a nav badge on Approvals. */
@@ -75,7 +78,7 @@ export function AppShell({
           {/* The company switcher is every user's path to their companies and
               to creating a new one — not founder-only chrome. Its data
               (the user's own companies) is loaded for all users in the layout. */}
-          <CompanySwitcher companies={companies} />
+          <CompanySwitcher companies={companies} selectedCompanyId={activeCompanyId} />
           <div className="flex-1" />
           <div className="hidden sm:block">
             <LocaleSwitcher />

@@ -18,6 +18,7 @@ import { listDepartments } from "@/lib/data/os/departments";
 import { listCompanies } from "@/lib/data/os/companies";
 import { listAllAgents } from "@/lib/data/os/agents";
 import { listWorkItems } from "@/lib/data/os/work-items";
+import { listProjects } from "@/lib/data/os/projects";
 import { WORK_STATUSES } from "@/lib/harmony/os/catalog";
 import { CONTENT_TASK_TYPES } from "@/lib/harmony/content/catalog";
 import {
@@ -38,6 +39,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ContentEngineIcon } from "@/components/brand/brand-icons";
 import { WorkStatusSelect } from "@/components/harmony/os/work-status-select";
+import { WorkDialog } from "@/components/harmony/os/work-dialog";
 import { GenerateContentDialog } from "@/components/harmony/content/generate-dialog";
 import { ContentSubnav } from "@/components/harmony/content/content-subnav";
 import { CatalystWorkspace } from "@/components/harmony/content/catalyst-workspace";
@@ -79,12 +81,24 @@ export default async function ContentDepartmentPage({
   const locale = await getLocale();
   await requireUser();
 
-  const [departments, companies, agents, allWork] = await Promise.all([
+  const [departments, companies, agents, allWork, projects] = await Promise.all([
     listDepartments(),
     listCompanies(),
     listAllAgents(),
     listWorkItems(),
+    listProjects(),
   ]);
+
+  // Board rows open the standard work-item dialog (same surface as the Work
+  // Queue) — that is where a generated draft, stored on the work item's
+  // description by the execution engine, can actually be read. Before this,
+  // board rows were inert: the draft existed but no click led to it.
+  const workDialogProps = {
+    companies: companies.map((c) => ({ id: c.id, name: c.name })),
+    departments: departments.map((d) => ({ id: d.id, name: d.name, company_id: d.company_id })),
+    agents: agents.map((a) => ({ id: a.id, name: a.name, department_id: a.department_id })),
+    projects: projects.map((p) => ({ id: p.id, name: p.name, company_id: p.company_id })),
+  };
 
   const contentDepts = departments.filter((d) => d.key === "content");
   const contentDeptIds = new Set(contentDepts.map((d) => d.id));
@@ -279,18 +293,24 @@ export default async function ContentDepartmentPage({
                                     "bg-primary/5 ring-2 ring-primary/30",
                                 )}
                               >
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="truncate text-sm font-semibold">{w.title}</span>
-                                    <Badge variant={priorityVariant[w.priority]} className="shrink-0">
-                                      {tp(w.priority)}
-                                    </Badge>
-                                  </div>
-                                  <p className="mt-1 truncate text-xs text-muted-foreground">
-                                    {companyName.get(w.company_id) ?? ""}
-                                    {w.due_date ? ` · ${formatDate(w.due_date, locale)}` : ""}
-                                  </p>
-                                </div>
+                                <WorkDialog {...workDialogProps} workItem={w}>
+                                  <button
+                                    type="button"
+                                    className="min-w-0 flex-1 rounded-md text-left outline-none transition hover:opacity-80 focus-visible:ring-2 focus-visible:ring-primary/40"
+                                    aria-label={w.title}
+                                  >
+                                    <span className="flex flex-wrap items-center gap-2">
+                                      <span className="truncate text-sm font-semibold">{w.title}</span>
+                                      <Badge variant={priorityVariant[w.priority]} className="shrink-0">
+                                        {tp(w.priority)}
+                                      </Badge>
+                                    </span>
+                                    <span className="mt-1 block truncate text-xs text-muted-foreground">
+                                      {companyName.get(w.company_id) ?? ""}
+                                      {w.due_date ? ` · ${formatDate(w.due_date, locale)}` : ""}
+                                    </span>
+                                  </button>
+                                </WorkDialog>
                                 <WorkStatusSelect id={w.id} status={w.status} />
                               </li>
                             ))}

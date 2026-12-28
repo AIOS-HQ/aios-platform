@@ -425,6 +425,11 @@ async function persistInstallDecisionEvidence(input: PersistInstallEvidenceInput
       {
         user_id: input.userId,
         company_id: input.companyId,
+        // Legacy NOT NULL columns of agent_autonomy_audit (no defaults):
+        // omitting either makes the write fail — the atomic apply RPCs had
+        // the same omission, which silently rolled back every UI install.
+        agent: "harmony",
+        decision: input.decision,
         agent_id: "harmony",
         action: "marketplace_install",
         target_type: "marketplace_item",
@@ -480,6 +485,11 @@ async function persistUpdateDecisionEvidence(input: PersistUpdateEvidenceInput):
     .upsert(
       {
         operation: "marketplace_update",
+        // Legacy NOT NULL columns of agent_autonomy_audit (no defaults) —
+        // user_id / agent / action must ride along or the write fails.
+        user_id: input.userId,
+        agent: "harmony",
+        action: "marketplace_update",
         decision: input.decision,
         reason: input.reasonCode,
         actor_user_id: input.userId,

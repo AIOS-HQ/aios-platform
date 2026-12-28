@@ -9,8 +9,10 @@ import {
   isCompanyGatedHarmonyPath,
   isCompanyWorkspacePath,
   isFounderHarmonyPath,
+  isOperatorOnlyHarmonyPath,
 } from "@/components/app/nav-config";
 import { NoCompanyGate } from "@/components/harmony/no-company-gate";
+import { OperatorOnlyGate } from "@/components/harmony/operator-only-gate";
 import { resolvePrimaryCompanyId } from "@/lib/julius/wiring";
 import {
   enforceHubAccess,
@@ -51,6 +53,12 @@ export default async function HarmonyTemplate({
     // routes with a genuine no-company equivalent (approvals/activity live
     // under /settings).
     if (isCompanyGatedHarmonyPath(pathname)) {
+      // Operator-only sections (Developer Platform) stay admin-only even
+      // for company owners — but say so explicitly instead of the silent
+      // bounce to the personal dashboard this branch used to perform.
+      if (isOperatorOnlyHarmonyPath(pathname)) {
+        return <OperatorOnlyGate />;
+      }
       const companyId = await resolvePrimaryCompanyId();
       if (companyId === null) {
         return <NoCompanyGate />;

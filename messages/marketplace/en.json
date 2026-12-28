@@ -3,6 +3,10 @@
     "title": "Marketplace",
     "subtitle": "Install AI workers, departments, skills, connectors, and dashboards — or deploy an entire autonomous company.",
     "browse": "Browse",
+    "collections": {
+      "title": "Collections",
+      "subtitle": "Curated shelves from the live catalog — the rows behind the Collections count above."
+    },
     "itemsCount": "{count} items",
     "empty": "No items here yet — seeding soon.",
     "trust": "Every item is versioned, verified, rated, and dependency-aware — installable, updatable, and rollback-safe.",

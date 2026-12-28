@@ -359,3 +359,21 @@ export function isCompanyWorkspacePath(pathname: string): boolean {
     (p) => pathname === p || pathname.startsWith(`${p}/`),
   );
 }
+
+/**
+ * Sections that stay platform-operator-only even for company owners (the
+ * Developer Platform: connector credentials + integration plumbing for the
+ * whole deployment). They are company-GATED (a no-company account gets the
+ * gate treatment, not the product surface) but never company-WORKSPACE. The
+ * Harmony template renders an explicit operator-only panel for them instead
+ * of silently redirecting — access itself does not change.
+ */
+export const OPERATOR_ONLY_HARMONY_PREFIXES: readonly string[] = [
+  "/harmony/developer",
+];
+
+export function isOperatorOnlyHarmonyPath(pathname: string): boolean {
+  return OPERATOR_ONLY_HARMONY_PREFIXES.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`),
+  );
+}

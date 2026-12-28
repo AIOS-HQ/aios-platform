@@ -8,7 +8,7 @@ import { resolvePrimaryCompanyId } from "@/lib/julius/wiring";
 import { loadCatalog, loadGlobalInstallCounts, loadInstallState } from "@/lib/marketplace/persistence";
 import { averageRating, latestVersion } from "@/lib/marketplace/registry";
 import { categoryForKind } from "@/lib/marketplace/categories";
-import { PACK_DETAIL_KINDS, detailHrefForItem } from "@/lib/marketplace/storefront";
+import { PACK_DETAIL_KINDS, resolvePackContents } from "@/lib/marketplace/storefront";
 import type { MarketplaceItem } from "@/lib/marketplace/types";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -85,17 +85,10 @@ export default async function PackDetailPage({
 
   const category = categoryForKind(item.kind);
   const version = latestVersion(item);
-  const latest = item.versions.find((v) => v.version === version) ?? item.versions[0];
-  const contents = (latest?.dependencies ?? []).map((dep) => {
-    const target = catalog[dep.itemId];
-    return {
-      id: dep.itemId,
-      name: target?.name ?? dep.itemId,
-      kind: dep.kind,
-      range: dep.range,
-      href: target ? detailHrefForItem(target) : undefined,
-    };
-  });
+  // Contents union across ALL versions (newest first), resolved by id or
+  // slug — reading only the latest version's dependencies rendered
+  // "What's inside: None" for packs whose deps live on an earlier version.
+  const contents = resolvePackContents(item, catalog);
   const rating = averageRating(item);
   const reviews = item.ratings.filter((r) => r.comment && r.comment.trim().length > 0);
   const installedCompanies = installCounts[item.id] ?? 0;
