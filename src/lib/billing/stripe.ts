@@ -156,11 +156,15 @@ export async function createCheckoutSession(opts: {
     cancel_url: opts.cancelUrl,
     client_reference_id: opts.userId,
     allow_promotion_codes: true,
-    // Require explicit Terms of Service acceptance on the Checkout page.
-    // NOTE: Stripe rejects session creation until a Terms of Service URL is
-    // set in the Stripe Dashboard (Settings → Public details), so that
-    // dashboard step must land before checkout goes live.
-    consent_collection: { terms_of_service: "required" },
+    // Terms of Service acceptance is collected at app signup
+    // (recordLegalAcceptance, Terms version 2026-12-16), which is the
+    // consent record of design. Stripe-side consent_collection is NOT
+    // requested: Stripe rejects session creation when the account has no
+    // Terms of Service URL in its Public details, and that dashboard value
+    // can only be set once the founder completes the live account
+    // activation. Re-enable `consent_collection: { terms_of_service:
+    // "required" }` here after the founder sets the Public details
+    // (verified 2026-12-28: test-account checkout blocked on exactly this).
     line_items: [{ price: opts.priceId, quantity: 1 }],
     subscription_data: subscriptionData,
   };
