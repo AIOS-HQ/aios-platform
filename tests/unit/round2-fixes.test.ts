@@ -151,8 +151,17 @@ describe("marketplace collections (defect #4)", () => {
 
   it("renders the collections as a named group on the marketplace page (and /collections no longer 404s)", () => {
     const page = readSource("src/app/(app)/harmony/marketplace/page.tsx");
-    expect(page).toContain('t("collections.title")');
-    expect(page).toContain("collectionSections.map");
+    // Round 3: the block was extracted into the dedicated
+    // MarketplaceCollections component (render-level coverage lives in
+    // round3-collections-render.test.ts); the page composes it with the
+    // collection sections, and the component owns the named group
+    // heading + per-collection sections.
+    expect(page).toContain("MarketplaceCollections");
+    expect(page).toContain("sections={collectionSections}");
+    const component = readSource("src/components/marketplace/marketplace-collections.tsx");
+    expect(component).toContain('t("collections.title")');
+    expect(component).toContain("sections.map");
+    expect(component).toContain("collection.label");
     expect(
       fs.existsSync(path.join(process.cwd(), "src/app/(app)/harmony/marketplace/collections/page.tsx")),
     ).toBe(true);

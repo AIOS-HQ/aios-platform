@@ -371,6 +371,15 @@
       "business": "Negocio"
     },
     "departments": {
+      "title": "Departamentos",
+      "subtitle": "Todos los departamentos de tus empresas, agrupados por empresa.",
+      "noDescription": "Sin descripción.",
+      "unknownCompany": "Empresa",
+      "empty": {
+        "title": "Aún no hay departamentos",
+        "description": "Los departamentos viven dentro de una empresa: crea una empresa y sus departamentos se crean automáticamente."
+      },
+      "emptyAction": "Ir a empresas",
       "new": "Nuevo departamento",
       "edit": "Editar departamento",
       "dialogDesc": "Los departamentos agrupan agentes y trabajo de una empresa.",

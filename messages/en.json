@@ -371,6 +371,15 @@
       "business": "Business"
     },
     "departments": {
+      "title": "Departments",
+      "subtitle": "Every department across your companies, grouped by company.",
+      "noDescription": "No description.",
+      "unknownCompany": "Company",
+      "empty": {
+        "title": "No departments yet",
+        "description": "Departments live inside a company — create a company and its departments are created automatically."
+      },
+      "emptyAction": "Go to companies",
       "new": "New department",
       "edit": "Edit department",
       "dialogDesc": "Departments group agents and work for a company.",

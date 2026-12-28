@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
+import { loadGlobalInstallCounts } from "@/lib/marketplace/persistence";
 import {
   getAiosAgent,
   getAgentConnectors,
@@ -122,16 +123,20 @@ export async function buildWorkerProfile(key: string): Promise<WorkerProfile | n
     const itemId = (item as { id: string } | null)?.id;
     if (itemId) {
       resolvedItemId = itemId;
-      const [{ data: versions }, { count }] = await Promise.all([
+      const [{ data: versions }, installCounts] = await Promise.all([
         supabase
           .from("marketplace_item_versions")
           .select("version, changelog, dependencies")
           .eq("item_id", itemId)
           .order("created_at", { ascending: false }),
-        supabase
-          .from("company_installations")
-          .select("id", { count: "exact", head: true })
-          .eq("item_id", itemId),
+        // "Installed in N companies" is a GLOBAL count. It must come from
+        // the security-definer marketplace_install_counts() RPC (the same
+        // source the packs page and the storefront header use): a direct
+        // count over company_installations through this RLS client only
+        // ever sees the caller's own rows — and silently read 0 right
+        // after a successful install — so the detail page disagreed with
+        // the rest of the marketplace.
+        loadGlobalInstallCounts(),
       ]);
       const vrows = (versions as { version: string; changelog: string | null; dependencies: unknown }[] | null) ?? [];
       if (vrows.length > 0) {
@@ -140,7 +145,7 @@ export async function buildWorkerProfile(key: string): Promise<WorkerProfile | n
         const deps = vrows[0].dependencies;
         if (Array.isArray(deps)) dependencies = deps.map((d) => String((d as { itemId?: string }).itemId ?? d));
       }
-      installedCompanies = count ?? 0;
+      installedCompanies = installCounts[itemId] ?? 0;
     }
   } catch {
     // Registry-only fallback (marketplace not migrated/seeded).

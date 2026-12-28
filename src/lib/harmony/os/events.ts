@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import { recordOpsEvent } from "@/lib/observability/ops";
 import type { ActivityActor, ActivityKind } from "@/types/database";
 
@@ -9,6 +9,15 @@ import type { ActivityActor, ActivityKind } from "@/types/database";
  * action (the feed is observability, not source of truth), but NOT silent: a
  * dropped audit write is itself recorded to the ops_events channel so the gap is
  * visible in the Command Center. Owner-scoped via RLS.
+ *
+ * The client resolves through the Event Mesh workforce resolver: inside the
+ * Next app that is exactly the cookie-bound request client (unchanged), and
+ * in the standalone Event Mesh worker — where emitActivity runs on the
+ * shadow-delivery path and `cookies()` throws outside a request scope — it
+ * is the service-role admin client. Client construction itself is inside
+ * the failure path below: a build failure must degrade to the ops channel,
+ * never throw into callers (in the worker, a throw here nacked an
+ * already-acked delivery and dead-lettered the message).
  */
 export async function emitActivity(input: {
   userId: string;
@@ -21,18 +30,24 @@ export async function emitActivity(input: {
   refType?: string | null;
   refId?: string | null;
 }): Promise<void> {
-  const supabase = await createClient();
-  const { error } = await supabase.from("activity_events").insert({
-    user_id: input.userId,
-    company_id: input.companyId ?? null,
-    department_id: input.departmentId ?? null,
-    actor_type: input.actorType ?? "founder",
-    actor_id: input.actorId ?? null,
-    kind: input.kind,
-    summary: input.summary,
-    ref_type: input.refType ?? null,
-    ref_id: input.refId ?? null,
-  });
+  let error: { message: string } | null = null;
+  try {
+    const supabase = await createWorkforceClient();
+    const result = await supabase.from("activity_events").insert({
+      user_id: input.userId,
+      company_id: input.companyId ?? null,
+      department_id: input.departmentId ?? null,
+      actor_type: input.actorType ?? "founder",
+      actor_id: input.actorId ?? null,
+      kind: input.kind,
+      summary: input.summary,
+      ref_type: input.refType ?? null,
+      ref_id: input.refId ?? null,
+    });
+    error = result.error;
+  } catch (e) {
+    error = { message: e instanceof Error ? e.message : String(e) };
+  }
   if (error) {
     console.error("[os/events] emitActivity", error);
     // Non-silent: surface the dropped audit write on the operational channel.

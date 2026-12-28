@@ -17,6 +17,7 @@ import {
   type DisplayItem,
 } from "@/components/marketplace/marketplace-item-card";
 import { MarketplaceActions } from "@/components/marketplace/marketplace-actions";
+import { MarketplaceCollections } from "@/components/marketplace/marketplace-collections";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("marketplace");
@@ -154,38 +155,14 @@ export default async function MarketplacePage() {
           </p>
         </div>
 
-        {/* Collections — curated rows by name, with their items. The group
-            heading matters: without it the rows read as more categories and
-            the header's "Collections: N" claim looks unbacked (the round-2
-            re-test walked this page and reported no collections on it). */}
-        {collectionSections.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <h2 className="text-xl font-semibold tracking-tight">{t("collections.title")}</h2>
-            <p className="max-w-3xl text-sm text-muted-foreground">{t("collections.subtitle")}</p>
-          </div>
-        )}
-        {collectionSections.map(({ collection, items }) => (
-          <section key={collection.slug} id={`collection-${collection.slug}`} className="scroll-mt-24">
-            <div className="mb-3 flex items-baseline justify-between gap-3">
-              <h2 className="text-lg font-semibold tracking-tight">{collection.label}</h2>
-              <span className="text-xs text-muted-foreground">
-                {t("itemsCount", { count: items.length })}
-              </span>
-            </div>
-            <p className="mb-4 max-w-3xl text-sm text-muted-foreground">{collection.description}</p>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {items.map((display) => (
-                <MarketplaceItemCard
-                  key={display.id}
-                  item={display}
-                  action={
-                    <MarketplaceActions companyId={companyId} itemId={display.id} installed={storefront.installedIds.has(display.id)} />
-                  }
-                />
-              ))}
-            </div>
-          </section>
-        ))}
+        {/* Collections — curated rows by name, with their items, rendered
+            by the dedicated MarketplaceCollections component (covered by a
+            render-level regression test; see round-3 notes there). */}
+        <MarketplaceCollections
+          sections={collectionSections}
+          companyId={companyId}
+          installedIds={storefront.installedIds}
+        />
 
         {sections.map(({ cat, items }) => {
           return (
