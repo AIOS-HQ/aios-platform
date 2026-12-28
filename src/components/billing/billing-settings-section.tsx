@@ -1,4 +1,5 @@
 import { getPlanContext } from "@/lib/billing/subscription";
+import { getCustomerIdForUser } from "@/lib/billing/store";
 import { isStripeConfigured, listInvoices } from "@/lib/billing/stripe";
 import type { InvoiceView } from "@/lib/billing/types";
 import { BillingCard } from "@/components/billing/billing-card";
@@ -6,7 +7,14 @@ import { BillingCard } from "@/components/billing/billing-card";
 export async function BillingSettingsSection({ userId }: { userId: string }) {
   const planContext = await getPlanContext(userId);
   let invoices: InvoiceView[] = [];
-  const customerId = planContext.subscription?.stripe_customer_id;
+  // A user "has a Stripe customer" when the billing_customers mapping exists,
+  // even if no subscription row is current (e.g. after a cancellation) — the
+  // portal route keys on the same mapping, so the button shows exactly when
+  // the portal can open.
+  const customerId =
+    (await getCustomerIdForUser(userId)) ??
+    planContext.subscription?.stripe_customer_id ??
+    null;
 
   if (customerId && isStripeConfigured()) {
     try {
@@ -31,6 +39,7 @@ export async function BillingSettingsSection({ userId }: { userId: string }) {
       plan={planContext.plan}
       subscription={planContext.subscription}
       isTrialing={planContext.isTrialing}
+      hasCustomer={Boolean(customerId)}
       invoices={invoices}
     />
   );

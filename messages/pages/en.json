@@ -447,6 +447,13 @@
     "gate": {
       "title": "Upgrade to unlock this area",
       "body": "Your current access does not include this part of Harmony. Review launch options below and request access."
+    },
+    "live": {
+      "subtitle": "Choose the plan that fits how you work. Paid plans are billed through Stripe and unlock their Harmony hubs immediately.",
+      "trialNote": "Every paid plan starts with a 14-day free trial. No charge until the trial ends.",
+      "hubsNote": "Plans unlock progressively: Starter opens the Personal Hub, Professional adds the Business Hub, and Business adds the Harmony Hub. Manage or cancel anytime from your billing settings.",
+      "checkoutCta": "Start 14-day free trial",
+      "checkoutCanceled": "Checkout canceled — no charge was made. Pick a plan whenever you're ready."
     }
   },
   "billing": {

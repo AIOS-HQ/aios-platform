@@ -32,11 +32,14 @@ export async function BillingCard({
   plan,
   subscription,
   isTrialing,
+  hasCustomer,
   invoices,
 }: {
   plan: PlanId;
   subscription: Subscription | null;
   isTrialing: boolean;
+  /** True when a Stripe customer mapping exists for this user (portal can open). */
+  hasCustomer: boolean;
   invoices: InvoiceView[];
 }) {
   const t = await getTranslations("billing");
@@ -68,18 +71,21 @@ export async function BillingCard({
               ) : null}
             </div>
           </div>
-          {isFree ? (
-            <Button asChild>
-              <Link href="/pricing">{t("choosePlan")}</Link>
-            </Button>
-          ) : (
-            <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
+            {isFree ? (
+              <Button asChild>
+                <Link href="/pricing">{t("choosePlan")}</Link>
+              </Button>
+            ) : null}
+            {hasCustomer ? (
               <ManageBillingButton label={t("manage")} errorLabel={t("manageError")} />
+            ) : null}
+            {!isFree ? (
               <Button asChild variant="ghost">
                 <Link href="/pricing">{t("viewPlans")}</Link>
               </Button>
-            </div>
-          )}
+            ) : null}
+          </div>
         </div>
 
         {isFree ? (

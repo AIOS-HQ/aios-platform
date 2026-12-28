@@ -447,6 +447,13 @@
     "gate": {
       "title": "Mejora tu plan para desbloquear esta sección",
       "body": "Tu acceso actual no incluye esta parte de Harmony. Revisa las opciones de lanzamiento y solicita acceso."
+    },
+    "live": {
+      "subtitle": "Elige el plan que se adapte a tu forma de trabajar. Los planes de pago se facturan mediante Stripe y desbloquean sus centros de Harmony de inmediato.",
+      "trialNote": "Cada plan de pago comienza con una prueba gratuita de 14 días. No se realiza ningún cargo hasta que finalice la prueba.",
+      "hubsNote": "Los planes se desbloquean progresivamente: Starter abre el Centro Personal, Professional añade el Centro de Negocios y Business añade el Centro Harmony. Gestiona o cancela en cualquier momento desde tus ajustes de facturación.",
+      "checkoutCta": "Iniciar prueba gratuita de 14 días",
+      "checkoutCanceled": "Pago cancelado: no se realizó ningún cargo. Elige un plan cuando estés listo."
     }
   },
   "billing": {

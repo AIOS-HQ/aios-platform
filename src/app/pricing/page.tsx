@@ -5,11 +5,14 @@ import { Check } from "lucide-react";
 import { PublicFooter } from "@/components/marketing/public-footer";
 import { PublicNavbar } from "@/components/marketing/public-navbar";
 import { Button } from "@/components/ui/button";
+import { CheckoutButton } from "@/components/billing/checkout-button";
+import { isBillingActive, isEnforcementEnabled } from "@/lib/billing/enforce";
+import { getPlan } from "@/lib/billing/plans";
 
 export const metadata: Metadata = {
   title: "Pricing · AIOS",
   description:
-    "Explore AIOS launch pricing options for individuals, professionals, teams, and enterprise operators. Billing and purchases are not enabled on the public website.",
+    "Explore AIOS pricing plans for individuals, professionals, teams, and enterprise operators.",
 };
 
 type PlanCopy = {
@@ -36,6 +39,11 @@ export default async function PricingPage({
   const t = await getTranslations("pricing");
   const sp = await searchParams;
   const gated = typeof sp.from === "string";
+  const canceled = sp.billing === "canceled";
+  // Live self-serve surface only when billing enforcement is switched on AND
+  // Stripe is configured; otherwise the Founder Beta launch-list page serves.
+  // BILLING_ENFORCEMENT is the operator switch (see lib/billing/enforce.ts).
+  const live = isEnforcementEnabled() && isBillingActive();
 
   return (
     <div className="harmony-marketing relative min-h-dvh bg-background text-foreground">
@@ -64,9 +72,16 @@ export default async function PricingPage({
               {t("title")}
             </h1>
             <p className="mx-auto mt-5 max-w-2xl text-pretty text-lg text-muted-foreground">
-              {t("subtitle")}
+              {live ? t("live.subtitle") : t("subtitle")}
             </p>
-            <p className="mt-4 text-sm text-muted-foreground">{t("trialNote")}</p>
+            <p className="mt-4 text-sm text-muted-foreground">
+              {live ? t("live.trialNote") : t("trialNote")}
+            </p>
+            {live && canceled ? (
+              <p className="mx-auto mt-4 max-w-xl rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-muted-foreground">
+                {t("live.checkoutCanceled")}
+              </p>
+            ) : null}
           </div>
         </section>
 
@@ -112,36 +127,52 @@ export default async function PricingPage({
                   </ul>
 
                   <div className="mt-8">
-                    <Button
-                      asChild
-                      size="lg"
-                      variant={plan.popular ? "default" : "outline"}
-                      className={
-                        plan.popular
-                          ? "w-full"
-                          : "w-full border-white/20 bg-transparent text-foreground hover:bg-white/5"
-                      }
-                    >
-                      <Link href={plan.href}>
-                        {plan.id === "enterprise" ? c.cta : "Join the launch list"}
-                      </Link>
-                    </Button>
+                    {live && getPlan(plan.id)?.selfServe ? (
+                      <CheckoutButton
+                        plan={plan.id}
+                        label={t("live.checkoutCta")}
+                        errorLabel={t("ctaError")}
+                        variant={plan.popular ? "default" : "outline"}
+                        className={
+                          plan.popular
+                            ? undefined
+                            : "border-white/20 bg-transparent text-foreground hover:bg-white/5"
+                        }
+                      />
+                    ) : (
+                      <Button
+                        asChild
+                        size="lg"
+                        variant={plan.popular ? "default" : "outline"}
+                        className={
+                          plan.popular
+                            ? "w-full"
+                            : "w-full border-white/20 bg-transparent text-foreground hover:bg-white/5"
+                        }
+                      >
+                        <Link href={plan.href}>
+                          {plan.id === "enterprise" ? c.cta : "Join the launch list"}
+                        </Link>
+                      </Button>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
 
-          <div className="mx-auto mt-8 max-w-3xl rounded-2xl border border-white/10 bg-white/[0.03] p-5 text-center">
-            <p className="text-sm font-medium text-foreground">Billing is not enabled on the public website.</p>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Pricing is published for launch planning only. AIOS does not process public
-              purchases, Stripe checkout, payments, or entitlements from this page.
-            </p>
-          </div>
+          {live ? null : (
+            <div className="mx-auto mt-8 max-w-3xl rounded-2xl border border-white/10 bg-white/[0.03] p-5 text-center">
+              <p className="text-sm font-medium text-foreground">Billing is not enabled on the public website.</p>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                Pricing is published for launch planning only. AIOS does not process public
+                purchases, Stripe checkout, payments, or entitlements from this page.
+              </p>
+            </div>
+          )}
 
           <p className="mx-auto mt-10 max-w-2xl text-center text-sm text-muted-foreground">
-            {t("hubsNote")}
+            {live ? t("live.hubsNote") : t("hubsNote")}
           </p>
         </section>
       </main>
