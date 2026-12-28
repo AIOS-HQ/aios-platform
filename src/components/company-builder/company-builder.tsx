@@ -1,16 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ArrowRight, CheckCircle2, MessageCircle, Sparkles } from "lucide-react";
+import { useMemo, useState, useTransition } from "react";
+import { ArrowRight, CheckCircle2, Loader2, MessageCircle, Rocket, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   buildCompanyExecutionPreview,
   buildCompanyRequest,
   type CompanyBuildExecutionPreview,
   type CompanyBuildRequest,
 } from "@/lib/harmony/company-builder";
+import { deployCompanyFromTemplate, type DeploymentResult } from "@/lib/company/deploy-action";
+import { DeploymentExperience } from "./deployment-experience";
 import type { StorefrontViewModel } from "@/lib/marketplace/storefront";
 
 export interface BuilderTemplate {
@@ -108,6 +111,48 @@ export function CompanyBuilder({
   const [request, setRequest] = useState<CompanyBuildRequest | null>(null);
   const [preview, setPreview] = useState<CompanyBuildExecutionPreview | null>(null);
 
+  // Deploy step — the briefing is a preview; deploying is the owner's explicit
+  // approval action that actually creates + provisions the company via the
+  // `deployCompanyFromTemplate` server action (Enterprise Auto-Provisioning).
+  const [deployTemplateId, setDeployTemplateId] = useState<string | null>(
+    initialTemplate?.id ?? null,
+  );
+  const [companyName, setCompanyName] = useState(initialTemplate?.name ?? "");
+  const [deployError, setDeployError] = useState<string | null>(null);
+  const [deployResult, setDeployResult] = useState<DeploymentResult | null>(null);
+  const [deploying, startDeploy] = useTransition();
+
+  const deployTemplate = templates.find((tpl) => tpl.id === deployTemplateId) ?? null;
+
+  function selectDeployTemplate(id: string) {
+    const next = templates.find((tpl) => tpl.id === id) ?? null;
+    setDeployTemplateId(id);
+    // Keep the name in sync until the owner types their own (the original
+    // wizard prefilled the company name from the chosen template).
+    if (next && (companyName.trim() === "" || companyName === deployTemplate?.name)) {
+      setCompanyName(next.name);
+    }
+  }
+
+  function deploy() {
+    if (!deployTemplate || !companyName.trim() || deploying) return;
+    setDeployError(null);
+    startDeploy(async () => {
+      try {
+        const res = await deployCompanyFromTemplate({
+          templateId: deployTemplate.id,
+          companyName: companyName.trim(),
+          connectors: [...deployTemplate.connectors],
+          departments: [...deployTemplate.departments],
+        });
+        if (res.ok) setDeployResult(res);
+        else setDeployError(res.error ?? t("errorGeneric"));
+      } catch {
+        setDeployError(t("errorGeneric"));
+      }
+    });
+  }
+
   const activeStep = steps[currentStep] ?? null;
 
   function saveCurrentStep() {
@@ -157,9 +202,23 @@ export function CompanyBuilder({
     setAnswers(input);
     setRequest(computedRequest);
     setPreview(computedPreview);
+    // Default the deploy step to the briefing's top template recommendation
+    // (matched by name) so the owner can approve + create in one click.
+    if (!deployTemplateId && templates.length > 0) {
+      const recommended = computedPreview.recommendations.templates[0];
+      const match = recommended
+        ? templates.find((tpl) => tpl.name === recommended)
+        : undefined;
+      const chosen = match ?? templates[0];
+      setDeployTemplateId(chosen.id);
+      if (companyName.trim() === "") setCompanyName(chosen.name);
+    }
   }
 
   const completion = Math.round(((currentStep + 1) / steps.length) * 100);
+
+  // Deployed — show the signature deployment experience.
+  if (deployResult) return <DeploymentExperience result={deployResult} />;
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -360,6 +419,74 @@ export function CompanyBuilder({
 
             <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs text-muted-foreground">
               <p>{t("phase2.briefing.approvalBoundary", { state: preview.approvalState })}</p>
+            </div>
+
+            {/* Deploy — the owner's approval action. Approving here calls the
+                deploy server action, which creates the company and provisions
+                it from the chosen template. Without this step the session
+                dead-ended at the approval boundary. */}
+            <div className="rounded-md border p-3">
+              <p className="font-medium">{t("step5.title")}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("step5.willProvision")}</p>
+
+              <div className="mt-3 grid gap-3">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="builder-company-name" className="text-xs">
+                    {t("step2.nameLabel")}
+                  </Label>
+                  <Input
+                    id="builder-company-name"
+                    value={companyName}
+                    onChange={(event) => setCompanyName(event.target.value)}
+                    placeholder={deployTemplate?.name ?? ""}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="builder-template" className="text-xs">
+                    {t("step5.template")}
+                  </Label>
+                  <select
+                    id="builder-template"
+                    value={deployTemplateId ?? ""}
+                    onChange={(event) => selectDeployTemplate(event.target.value)}
+                    className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {templates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.name} · {tpl.industry}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {deployError ? (
+                <p
+                  role="alert"
+                  className="mt-3 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                >
+                  {deployError}
+                </p>
+              ) : null}
+
+              <Button
+                type="button"
+                className="mt-4 w-full"
+                onClick={deploy}
+                disabled={deploying || !deployTemplate || companyName.trim().length === 0}
+              >
+                {deploying ? (
+                  <>
+                    <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+                    {t("deploy.deploying")}
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="mr-1.5 size-4" aria-hidden="true" />
+                    {t("deploy.cta")}
+                  </>
+                )}
+              </Button>
             </div>
           </div>
         )}

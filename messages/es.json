@@ -277,6 +277,7 @@
     "pendingCount": "{count} pendientes",
     "sections": {
       "primary": "Principal",
+      "business": "Negocio",
       "command": "Centro de Mando",
       "personal": "Personal",
       "aios": "AIOS",
@@ -1003,6 +1004,12 @@
       "tooLong": "Es demasiado largo — por favor acórtalo.",
       "generic": "Algo salió mal. Inténtalo de nuevo."
     }
+  },
+  "companyGate": {
+    "title": "Primero crea una empresa",
+    "description": "Esta sección funciona dentro de una empresa: tu equipo de IA, el contenido, las comunicaciones y las operaciones viven en el espacio de trabajo de una empresa. Aún no tienes una. Crea tu primera empresa y esta sección se abrirá al instante.",
+    "cta": "Crear tu empresa",
+    "back": "Volver a mi panel"
   },
   "tasks": {
     "title": "Tareas",

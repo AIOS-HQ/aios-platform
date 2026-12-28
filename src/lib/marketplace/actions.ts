@@ -16,6 +16,18 @@ import type { Catalog, InstallActionKind, InstallPlan } from "./types";
  * company ownership AND RLS (auth.uid() = user_id). A blocked plan is returned
  * as-is and nothing is written, so the human always sees why before anything
  * changes. Marketplace assets are config/knowledge only — no secrets move.
+ *
+ * Policy evidence has two legitimate sources, and both pass through the SAME
+ * validators below before anything is applied:
+ *  1. Orchestrated calls supply a pre-minted policy decision (`policyInput`).
+ *  2. The product UI (MarketplaceActions) supplies none — the owner's click is
+ *     the approval request, so the action itself runs the policy-decision step
+ *     (`decide*PolicyEvidence`): it evaluates ownership + the engine's plan for
+ *     the authenticated owner and, only when both allow, mints a short-lived,
+ *     subject-bound evidence record that then goes through the identical
+ *     validation and atomic audit persistence as path 1. Before this step
+ *     existed, no UI install could ever satisfy the evidence requirement and
+ *     every click blocked with `missing_policy_decision`.
  */
 
 export interface ApplyResult {
@@ -867,6 +879,184 @@ async function applySteps(
   return { plan, applied: true };
 }
 
+/** How long a UI-path policy decision stays valid (matches the autonomy
+ * engine's level-0 context validity window of 300s). */
+const POLICY_DECISION_TTL_MS = 5 * 60 * 1000;
+
+function mintExecutionIdentity(): MarketplaceInstallPolicyEvidence["executionIdentity"] {
+  return {
+    executionId: crypto.randomUUID(),
+    requestId: crypto.randomUUID(),
+    correlationId: crypto.randomUUID(),
+  };
+}
+
+type PolicyDecision<T> = { evidence: T } | { result: ApplyResult };
+
+function baseEvidence(userId: string, companyId: string) {
+  const now = new Date();
+  return {
+    decision: "allow" as const,
+    approvedAt: now.toISOString(),
+    evaluatedAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + POLICY_DECISION_TTL_MS).toISOString(),
+    actor: { type: "founder" as const, id: userId },
+    agent: { id: "harmony" as const },
+    companyId,
+    executionIdentity: mintExecutionIdentity(),
+  };
+}
+
+/**
+ * Policy-decision step for the UI path (install). Evaluates the two policy
+ * questions that gate an install — does the authenticated user own the
+ * company, and does the engine's plan allow the install — and mints the
+ * evidence record only when both answer allow. A deny returns the blocked
+ * ApplyResult the action should surface unchanged.
+ */
+async function decideInstallPolicyEvidence(
+  userId: string,
+  companyId: string,
+  itemId: string,
+  version?: string,
+): Promise<PolicyDecision<MarketplaceInstallPolicyEvidence>> {
+  if (!(await ownsCompany(userId, companyId))) {
+    return {
+      result: {
+        plan: blockedPlan("install", itemId, "Company not found or not owned"),
+        applied: false,
+        decision: "blocked",
+        reasonCode: "forbidden",
+        error: "forbidden",
+      },
+    };
+  }
+  const [catalog, state] = await Promise.all([loadCatalog(), loadInstallState(userId, companyId)]);
+  const plan = planInstall(catalog, state, itemId, version ? { version } : {});
+  if (plan.blocked) {
+    return { result: { plan, applied: false, decision: "blocked", reasonCode: "install_plan_blocked" } };
+  }
+  return {
+    evidence: {
+      ...baseEvidence(userId, companyId),
+      subject: {
+        kind: "marketplace_install",
+        itemId,
+        ...(version ? { version } : {}),
+        action: "install",
+      },
+    },
+  };
+}
+
+/** Policy-decision step for the UI path (update). See decideInstallPolicyEvidence. */
+async function decideUpdatePolicyEvidence(
+  userId: string,
+  companyId: string,
+  itemId: string,
+): Promise<PolicyDecision<MarketplaceUpdatePolicyEvidence>> {
+  if (!(await ownsCompany(userId, companyId))) {
+    return {
+      result: {
+        plan: blockedPlan("update", itemId, "Company not found or not owned"),
+        applied: false,
+        decision: "blocked",
+        reasonCode: "forbidden",
+        error: "forbidden",
+      },
+    };
+  }
+  const [catalog, state] = await Promise.all([loadCatalog(), loadInstallState(userId, companyId)]);
+  const plan = planUpdate(catalog, state, itemId);
+  if (plan.blocked) {
+    return { result: { plan, applied: false, decision: "blocked", reasonCode: "update_plan_blocked" } };
+  }
+  return {
+    evidence: {
+      ...baseEvidence(userId, companyId),
+      subject: {
+        kind: "marketplace_install",
+        itemId,
+        action: "update",
+        ...(plan.fromVersion ? { fromVersion: plan.fromVersion } : {}),
+        ...(plan.toVersion ? { toVersion: plan.toVersion } : {}),
+      },
+    },
+  };
+}
+
+/** Policy-decision step for the UI path (rollback). See decideInstallPolicyEvidence. */
+async function decideRollbackPolicyEvidence(
+  userId: string,
+  companyId: string,
+  itemId: string,
+  toVersion: string,
+): Promise<PolicyDecision<MarketplaceRollbackPolicyEvidence>> {
+  if (!(await ownsCompany(userId, companyId))) {
+    return {
+      result: {
+        plan: blockedPlan("rollback", itemId, "Company not found or not owned"),
+        applied: false,
+        decision: "blocked",
+        reasonCode: "forbidden",
+        error: "forbidden",
+      },
+    };
+  }
+  const [catalog, state] = await Promise.all([loadCatalog(), loadInstallState(userId, companyId)]);
+  const plan = planRollback(catalog, state, itemId, toVersion);
+  if (plan.blocked) {
+    return { result: { plan, applied: false, decision: "blocked", reasonCode: "rollback_plan_blocked" } };
+  }
+  return {
+    evidence: {
+      ...baseEvidence(userId, companyId),
+      subject: {
+        kind: "marketplace_install",
+        itemId,
+        action: "rollback",
+        ...(plan.fromVersion ? { fromVersion: plan.fromVersion } : {}),
+        ...(plan.toVersion ? { toVersion: plan.toVersion } : {}),
+      },
+    },
+  };
+}
+
+/** Policy-decision step for the UI path (uninstall). See decideInstallPolicyEvidence. */
+async function decideUninstallPolicyEvidence(
+  userId: string,
+  companyId: string,
+  itemId: string,
+): Promise<PolicyDecision<MarketplaceUninstallPolicyEvidence>> {
+  if (!(await ownsCompany(userId, companyId))) {
+    return {
+      result: {
+        plan: blockedPlan("uninstall", itemId, "Company not found or not owned"),
+        applied: false,
+        decision: "blocked",
+        reasonCode: "forbidden",
+        error: "forbidden",
+      },
+    };
+  }
+  const [catalog, state] = await Promise.all([loadCatalog(), loadInstallState(userId, companyId)]);
+  const plan = planUninstall(catalog, state, itemId);
+  if (plan.blocked) {
+    return { result: { plan, applied: false, decision: "blocked", reasonCode: "uninstall_plan_blocked" } };
+  }
+  return {
+    evidence: {
+      ...baseEvidence(userId, companyId),
+      subject: {
+        kind: "marketplace_install",
+        itemId,
+        action: "uninstall",
+        ...(plan.fromVersion ? { fromVersion: plan.fromVersion } : {}),
+      },
+    },
+  };
+}
+
 export async function installMarketplaceItem(
   companyId: string,
   itemId: string,
@@ -874,6 +1064,11 @@ export async function installMarketplaceItem(
   policyInput?: InstallMarketplacePolicyInput,
 ): Promise<ApplyResult> {
   const user = await requireUser();
+  if (!policyInput) {
+    const decided = await decideInstallPolicyEvidence(user.id, companyId, itemId, version);
+    if ("result" in decided) return decided.result;
+    policyInput = { policyEvidence: decided.evidence };
+  }
   const policyError = validateInstallPolicyEvidence(user.id, companyId, itemId, version, policyInput);
   if (policyError) {
     const plan = blockedPlan("install", itemId, "Install blocked by policy validation");
@@ -989,6 +1184,11 @@ export async function updateMarketplaceItem(
   policyInput?: UpdateMarketplacePolicyInput,
 ): Promise<ApplyResult> {
   const user = await requireUser();
+  if (!policyInput) {
+    const decided = await decideUpdatePolicyEvidence(user.id, companyId, itemId);
+    if ("result" in decided) return decided.result;
+    policyInput = { policyEvidence: decided.evidence };
+  }
   const policyError = validateUpdatePolicyEvidence(user.id, companyId, itemId, null, null, policyInput);
   if (policyError) {
     const plan = blockedPlan("update", itemId, "Update blocked by policy validation");
@@ -1137,6 +1337,11 @@ export async function rollbackMarketplaceItem(
 ): Promise<ApplyResult> {
   const user = await requireUser();
 
+  if (!policyInput) {
+    const decided = await decideRollbackPolicyEvidence(user.id, companyId, itemId, toVersion);
+    if ("result" in decided) return decided.result;
+    policyInput = { policyEvidence: decided.evidence };
+  }
   const policyError = validateRollbackPolicyEvidence(user.id, companyId, itemId, policyInput);
   if (policyError) {
     const plan = blockedPlan("rollback", itemId, "Rollback blocked by policy validation");
@@ -1271,6 +1476,11 @@ export async function uninstallMarketplaceItem(
 ): Promise<ApplyResult> {
   const user = await requireUser();
 
+  if (!policyInput) {
+    const decided = await decideUninstallPolicyEvidence(user.id, companyId, itemId);
+    if ("result" in decided) return decided.result;
+    policyInput = { policyEvidence: decided.evidence };
+  }
   const policyError = validateUninstallPolicyEvidence(user.id, companyId, itemId, policyInput);
   if (policyError) {
     const plan = blockedPlan("uninstall", itemId, "Uninstall blocked by policy validation");

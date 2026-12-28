@@ -611,7 +611,11 @@
       "communication": "Comunicación",
       "productivity": "Productividad",
       "data": "Datos",
-      "social": "Social"
+      "social": "Social",
+      "business": "Negocio",
+      "storage": "Almacenamiento",
+      "ai": "IA",
+      "office_devices": "Dispositivos de oficina"
     },
     "empty": {
       "title": "No hay cuentas conectadas",
@@ -718,6 +722,9 @@
         "integration_vercel": "Vercel",
         "integration_stripe": "Stripe",
         "integration_email": "Proveedor de email",
+        "integration_youtube_foundation": "Base de YouTube",
+        "integration_linkedin_publisher": "Publicador de LinkedIn",
+        "integration_x_publisher": "Publicador de X",
         "integration_other": "Otras integraciones",
         "security_admin_gate": "Control fundador/admin",
         "security_token_encryption": "Cifrado de tokens",

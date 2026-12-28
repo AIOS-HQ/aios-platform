@@ -16,6 +16,25 @@
       "data": "Data",
       "social": "Social"
     },
+    "categories": {
+      "communication": "Communication",
+      "business": "Business",
+      "productivity": "Productivity",
+      "storage": "Storage",
+      "ai": "AI",
+      "office_devices": "Office Devices",
+      "development": "Development",
+      "data": "Data",
+      "social": "Social"
+    },
+    "providers": {
+      "openai": "AI models that power Harmony's reasoning, drafting, and analysis.",
+      "google_calendar": "Your calendar — Harmony reads availability and schedules on your behalf.",
+      "gmail": "Your inbox — Harmony triages, drafts, and sends with your approval.",
+      "youtube": "Your channel — publishing and performance for your video content.",
+      "linkedin": "Your professional presence — publishing and engagement on LinkedIn.",
+      "tiktok": "Your TikTok account — publishing and performance for short-form video."
+    },
     "auth": {
       "oauth2": "Secure sign-in",
       "api_key": "Managed key",
@@ -24,10 +43,17 @@
     },
     "status": {
       "connected": "Connected",
+      "active": "Active",
       "expired": "Reauthorize",
       "available": "Ready to connect",
       "comingSoon": "Setup required"
     },
+    "actions": {
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "error": "Something went wrong. Please try again."
+    },
+    "note": "Connections are encrypted and stored securely. Disconnecting a provider removes AIOS's access right away; it does not delete any data in the provider itself.",
     "capabilities": "{read} read / {write} write",
     "noCapabilitiesYet": "Capabilities activate when connected.",
     "lastConnected": "Connected {date}",

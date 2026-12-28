@@ -12,14 +12,17 @@ import { NavLink } from "./nav-link";
 export async function Sidebar({
   badges,
   isFounder = false,
+  hasCompany = false,
 }: {
   /** Map of nav href → badge count (e.g. pending approvals). */
   badges?: Record<string, number>;
   /** Founder/admin sees the Founder OS command group. */
   isFounder?: boolean;
+  /** Company owners additionally see the Business (company workspace) group. */
+  hasCompany?: boolean;
 }) {
   const t = await getTranslations("nav");
-  const sections = sectionsForAudience(isFounder);
+  const sections = sectionsForAudience(isFounder, hasCompany);
   return (
     <aside
       className="app-sidebar relative z-20 hidden w-64 shrink-0 flex-col border-r text-sidebar-foreground md:flex"

@@ -23,16 +23,19 @@ import { NavLink } from "./nav-link";
 export function MobileNav({
   badges,
   isFounder = false,
+  hasCompany = false,
 }: {
   /** Map of nav href → badge count (e.g. pending approvals). */
   badges?: Record<string, number>;
   /** Founder/admin sees the Founder OS command group. */
   isFounder?: boolean;
+  /** Company owners additionally see the Business (company workspace) group. */
+  hasCompany?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const t = useTranslations("nav");
   const close = () => setOpen(false);
-  const sections = sectionsForAudience(isFounder);
+  const sections = sectionsForAudience(isFounder, hasCompany);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

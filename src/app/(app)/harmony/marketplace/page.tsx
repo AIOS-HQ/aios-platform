@@ -9,6 +9,7 @@ import {
   getTemplateVisuals,
 } from "@/lib/marketplace";
 import { loadStorefrontViewModel, toDisplayItem } from "@/lib/marketplace/storefront";
+import type { MarketplaceItem } from "@/lib/marketplace/types";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,28 +29,86 @@ export default async function MarketplacePage() {
   const companyId = await resolvePrimaryCompanyId();
   const storefront = await loadStorefrontViewModel(user.id, companyId);
 
+  // Card enrichment shared by the category sections and the Collections rows:
+  // license, worker key, and review/changelog detail on top of toDisplayItem.
+  const enrich = (item: MarketplaceItem): DisplayItem => {
+    const mapped = toDisplayItem(item);
+    return {
+      ...mapped,
+      license: item.license,
+      workerKey:
+        item.kind === "workforce" && item.slug.startsWith("worker-")
+          ? item.slug.slice("worker-".length)
+          : undefined,
+      reviewable: true,
+      reviews: item.ratings
+        .filter((rt) => rt.comment && rt.comment.trim().length > 0)
+        .slice(0, 10)
+        .map((rt) => ({ stars: rt.stars, comment: rt.comment as string })),
+      changelog: mapped.changelog.length > 0 ? mapped.changelog : [`v${mapped.version} — ${t("changelogInitial")}`],
+    };
+  };
+
   const byKind = MARKETPLACE_CATEGORIES.reduce<Record<string, DisplayItem[]>>((acc, category) => {
     acc[category.kind] = storefront.visibleItems
       .filter((item) => item.kind === category.kind)
-      .map((item) => {
-        const mapped = toDisplayItem(item);
-        return {
-          ...mapped,
-          license: item.license,
-          workerKey:
-            item.kind === "workforce" && item.slug.startsWith("worker-")
-              ? item.slug.slice("worker-".length)
-              : undefined,
-          reviewable: true,
-          reviews: item.ratings
-            .filter((rt) => rt.comment && rt.comment.trim().length > 0)
-            .slice(0, 10)
-            .map((rt) => ({ stars: rt.stars, comment: rt.comment as string })),
-          changelog: mapped.changelog.length > 0 ? mapped.changelog : [`v${mapped.version} — ${t("changelogInitial")}`],
-        };
-      });
+      .map(enrich);
     return acc;
   }, {});
+
+  // Sections are computed up front so the header total can follow the ONE
+  // counting rule for this page: the Browse total is exactly the number of
+  // items rendered across the page's category sections — catalog items in
+  // storefront categories PLUS the built-in company templates. (It previously
+  // printed the catalog-only count while the sections also rendered the 10
+  // code-defined templates, so the numbers never agreed: 43 vs 53.)
+  const sections = MARKETPLACE_CATEGORIES.map((cat) => {
+    const templateItems =
+      cat.kind === "company_template"
+        ? COMPANY_TEMPLATES.map((tpl) => {
+            const v = getTemplateVisuals(tpl.id);
+            return {
+              display: {
+                id: tpl.id,
+                icon: "Building2",
+                name: tpl.name,
+                description: tpl.summary,
+                version: tpl.version,
+                ratingAvg: null,
+                ratingCount: 0,
+                verification: "verified" as const,
+                workers: tpl.workforce.map((w) => w.role),
+                connectors: tpl.connectors,
+                dependencies: [],
+                deploymentMinutes: Math.max(2, tpl.workforce.length),
+                changelog: [`v${tpl.version} — ${t("changelogInitial")}`],
+                objectives: tpl.objectives,
+                heroColors: v.heroColors,
+                dashboards: v.dashboards,
+                monthlyCost: v.estimatedMonthlyCost,
+                companySize: v.estimatedCompanySize,
+              } satisfies DisplayItem,
+              isTemplate: true,
+              slug: tpl.slug as string | null,
+            };
+          })
+        : [];
+    const dbItems = (byKind[cat.kind] ?? []).map((it) => ({
+      display: it,
+      isTemplate: false,
+      slug: null as string | null,
+    }));
+    return { cat, items: [...templateItems, ...dbItems] };
+  });
+  const browseTotal = sections.reduce((n, s) => n + s.items.length, 0);
+
+  // Collections — the curated rows behind the header's "Collections: N"
+  // claim, rendered by name with their items (previously no page showed
+  // them; only the separate One-Click Bundles page existed).
+  const collectionSections = storefront.collections.map((collection) => ({
+    collection,
+    items: collection.items.map(enrich),
+  }));
 
   return (
     <>
@@ -66,7 +125,7 @@ export default async function MarketplacePage() {
       </PageHeader>
 
       <div className="flex flex-col gap-8">
-        {/* Category quick-nav */}
+        {/* Category + collection quick-nav */}
         <nav aria-label={t("browse")} className="flex flex-wrap gap-2">
           {MARKETPLACE_CATEGORIES.map((c) => (
             <a
@@ -77,53 +136,49 @@ export default async function MarketplacePage() {
               {c.label}
             </a>
           ))}
+          {collectionSections.map(({ collection }) => (
+            <a
+              key={collection.slug}
+              href={`#collection-${collection.slug}`}
+              className="rounded-full border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            >
+              {collection.label}
+            </a>
+          ))}
         </nav>
 
         <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm text-muted-foreground">
           <p>{t("trust")}</p>
           <p className="mt-1 text-xs">
-            {t("browse")}: {storefront.summary.totalVisibleItems} · Installed: {storefront.summary.installedItems} · Collections: {storefront.summary.collections}
+            {t("browse")}: {browseTotal} · Installed: {storefront.summary.installedItems} · Collections: {storefront.summary.collections}
           </p>
         </div>
 
-        {MARKETPLACE_CATEGORIES.map((cat) => {
-          const templateItems =
-            cat.kind === "company_template"
-              ? COMPANY_TEMPLATES.map((tpl) => {
-                  const v = getTemplateVisuals(tpl.id);
-                  return {
-                    display: {
-                      id: tpl.id,
-                      icon: "Building2",
-                      name: tpl.name,
-                      description: tpl.summary,
-                      version: tpl.version,
-                      ratingAvg: null,
-                      ratingCount: 0,
-                      verification: "verified" as const,
-                      workers: tpl.workforce.map((w) => w.role),
-                      connectors: tpl.connectors,
-                      dependencies: [],
-                      deploymentMinutes: Math.max(2, tpl.workforce.length),
-                      changelog: [`v${tpl.version} — ${t("changelogInitial")}`],
-                      objectives: tpl.objectives,
-                      heroColors: v.heroColors,
-                      dashboards: v.dashboards,
-                      monthlyCost: v.estimatedMonthlyCost,
-                      companySize: v.estimatedCompanySize,
-                    } satisfies DisplayItem,
-                    isTemplate: true,
-                    slug: tpl.slug as string | null,
-                  };
-                })
-              : [];
-          const dbItems = (byKind[cat.kind] ?? []).map((it) => ({
-            display: it,
-            isTemplate: false,
-            slug: null as string | null,
-          }));
-          const items = [...templateItems, ...dbItems];
+        {/* Collections — curated rows by name, with their items */}
+        {collectionSections.map(({ collection, items }) => (
+          <section key={collection.slug} id={`collection-${collection.slug}`} className="scroll-mt-24">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 className="text-lg font-semibold tracking-tight">{collection.label}</h2>
+              <span className="text-xs text-muted-foreground">
+                {t("itemsCount", { count: items.length })}
+              </span>
+            </div>
+            <p className="mb-4 max-w-3xl text-sm text-muted-foreground">{collection.description}</p>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {items.map((display) => (
+                <MarketplaceItemCard
+                  key={display.id}
+                  item={display}
+                  action={
+                    <MarketplaceActions companyId={companyId} itemId={display.id} installed={storefront.installedIds.has(display.id)} />
+                  }
+                />
+              ))}
+            </div>
+          </section>
+        ))}
 
+        {sections.map(({ cat, items }) => {
           return (
             <section key={cat.slug} id={cat.slug} className="scroll-mt-24">
               <div className="mb-3 flex items-baseline justify-between gap-3">

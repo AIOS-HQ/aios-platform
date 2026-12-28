@@ -229,18 +229,93 @@ describe("marketplace installation runtime actions", () => {
     expect(mockLoadInstallState).not.toHaveBeenCalled();
   });
 
-  it("blocks install when policy evidence is missing", async () => {
+  it("runs the policy-decision step and applies install when the UI supplies no evidence", async () => {
     const { client, rpc } = makeOwnedCompanySupabase();
     mockRequireUser.mockResolvedValue({ id: "user-1" });
     mockCreateClient.mockResolvedValue(client);
+    mockLoadCatalog.mockResolvedValue({ app: { visibility: "marketplace_public" } });
+    mockLoadInstallState.mockResolvedValue({});
+    mockPlanInstall.mockReturnValue({
+      action: "install",
+      itemId: "app",
+      fromVersion: null,
+      toVersion: "1.0.0",
+      steps: [{ itemId: "app", kind: "workforce", version: "1.0.0", reason: "requested" }],
+      warnings: [],
+      blocked: false,
+      reasons: [],
+    });
+
+    // No policyInput — the MarketplaceActions UI path. The action evaluates
+    // the policy decision itself (ownership + plan) and mints the evidence.
+    const result = await installMarketplaceItem("company-1", "app");
+
+    expect(result.applied).toBe(true);
+    expect(result.decision).toBe("applied");
+    expect(result.reasonCode).toBe("install_applied");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    const [, rpcInput] = rpc.mock.calls[0] as [string, Record<string, unknown>];
+    const evidence = rpcInput.p_policy_evidence as {
+      decision: string;
+      actor: { type: string; id: string };
+      agent: { id: string };
+      companyId: string;
+      subject: { kind: string; itemId: string; action: string };
+      executionIdentity: { executionId: string; requestId: string; correlationId: string };
+    };
+    expect(evidence.decision).toBe("allow");
+    expect(evidence.actor).toEqual({ type: "founder", id: "user-1" });
+    expect(evidence.agent).toEqual({ id: "harmony" });
+    expect(evidence.companyId).toBe("company-1");
+    expect(evidence.subject).toMatchObject({ kind: "marketplace_install", itemId: "app", action: "install" });
+    expect(evidence.executionIdentity.executionId.length).toBeGreaterThan(0);
+    expect(evidence.executionIdentity.requestId.length).toBeGreaterThan(0);
+    expect(evidence.executionIdentity.correlationId.length).toBeGreaterThan(0);
+  });
+
+  it("blocks UI-path install when the policy decision denies (plan blocked)", async () => {
+    const { client, rpc } = makeOwnedCompanySupabase();
+    mockRequireUser.mockResolvedValue({ id: "user-1" });
+    mockCreateClient.mockResolvedValue(client);
+    mockLoadCatalog.mockResolvedValue({});
+    mockLoadInstallState.mockResolvedValue({});
+    mockPlanInstall.mockReturnValue({
+      action: "install",
+      itemId: "app",
+      fromVersion: null,
+      toVersion: "1.0.0",
+      steps: [],
+      warnings: [],
+      blocked: true,
+      reasons: ["Missing dependency dep (1.x)"],
+    });
 
     const result = await installMarketplaceItem("company-1", "app");
 
     expect(result.applied).toBe(false);
-    expect(result.error).toBe("missing_policy_decision");
-    expect(result.reasonCode).toBe("missing_policy_decision");
     expect(result.decision).toBe("blocked");
+    expect(result.reasonCode).toBe("install_plan_blocked");
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("blocks UI-path install when the company is not owned", async () => {
+    const maybeSingle = vi.fn(async () => ({ data: null }));
+    const eqChain2 = { eq: vi.fn(() => ({ maybeSingle })) };
+    const eqChain1 = { eq: vi.fn(() => eqChain2) };
+    const selectChain = { select: vi.fn(() => eqChain1) };
+    const from = vi.fn((table: string) => {
+      if (table === "companies") return selectChain;
+      throw new Error(`unexpected table ${table}`);
+    });
+    mockRequireUser.mockResolvedValue({ id: "user-1" });
+    mockCreateClient.mockResolvedValue({ from });
+
+    const result = await installMarketplaceItem("company-1", "app");
+
+    expect(result.applied).toBe(false);
+    expect(result.decision).toBe("blocked");
+    expect(result.reasonCode).toBe("forbidden");
+    expect(mockLoadCatalog).not.toHaveBeenCalled();
   });
 
   it("blocks install when policy subject mismatches", async () => {
@@ -435,18 +510,36 @@ describe("marketplace installation runtime actions", () => {
     expect(result.decision).toBe("blocked");
   });
 
-  it("blocks update when policy evidence is missing", async () => {
+  it("runs the policy-decision step and applies update when the UI supplies no evidence", async () => {
     const { client, rpc } = makeOwnedCompanySupabase();
     mockRequireUser.mockResolvedValue({ id: "user-1" });
     mockCreateClient.mockResolvedValue(client);
+    mockLoadCatalog.mockResolvedValue({ app: { visibility: "marketplace_public" } });
+    mockLoadInstallState.mockResolvedValue({
+      app: { kind: "workforce", installedVersion: "1.0.0", installedAt: "2026-01-01", source: "marketplace_public" },
+    });
+    mockPlanUpdate.mockReturnValue({
+      action: "update",
+      itemId: "app",
+      fromVersion: "1.0.0",
+      toVersion: "2.0.0",
+      steps: [{ itemId: "app", kind: "workforce", version: "2.0.0", reason: "requested" }],
+      warnings: [],
+      blocked: false,
+      reasons: [],
+    });
 
     const result = await updateMarketplaceItem("company-1", "app");
 
-    expect(result.applied).toBe(false);
-    expect(result.error).toBe("missing_policy_decision");
-    expect(result.reasonCode).toBe("missing_policy_decision");
-    expect(result.decision).toBe("blocked");
-    expect(rpc).not.toHaveBeenCalled();
+    expect(result.applied).toBe(true);
+    expect(result.decision).toBe("applied");
+    expect(result.reasonCode).toBe("update_applied");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0]?.[0]).toBe("marketplace_apply_update_with_evidence");
+    expect(rpc.mock.calls[0]?.[1]).toMatchObject({
+      p_evidence_from_version: "1.0.0",
+      p_evidence_to_version: "2.0.0",
+    });
   });
 
   it("blocks update when policy subject versions contradict planned update", async () => {

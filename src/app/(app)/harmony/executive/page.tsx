@@ -48,17 +48,20 @@ const XAI_QUESTIONS = [
 ];
 
 /**
- * Executive & Explainability Dashboard (Priority 13). Admin-only. Composes the
- * Ledger FinancialSnapshot + the Digital Twin (organization, objectives,
- * connectors, risks, knowledge graph) into a Founder cockpit, plus the Law-7
- * explainability contract. Real data only; empty until the envelope's financial
- * context + objectives are populated.
+ * Executive & Explainability Dashboard (Priority 13). Admins and company
+ * owners. Composes the Ledger FinancialSnapshot + the Digital Twin
+ * (organization, objectives, connectors, risks, knowledge graph) into a
+ * Founder cockpit, plus the Law-7 explainability contract. Real data only;
+ * empty until the envelope's financial context + objectives are populated.
  */
 export default async function ExecutiveDashboardPage() {
   const user = await requireUser();
-  if (!(await currentUserIsAdmin())) notFound();
-
   const companyId = await resolvePrimaryCompanyId();
+  // The cockpit renders the OWNER's own company (envelope, twin, financials —
+  // all scoped to that company), so a company owner belongs here just as a
+  // platform admin does. Only company-less non-admins are turned away.
+  if (!(await currentUserIsAdmin()) && !companyId) notFound();
+
   const [envelope, twin, fin] = await Promise.all([
     companyId ? getEnvelope(companyId) : Promise.resolve(null),
     companyId ? buildDigitalTwin(user.id, companyId) : Promise.resolve(null),

@@ -61,6 +61,14 @@
       "roadmap": "Future roadmap",
       "notPublished": "Not yet published to the Marketplace."
     },
+    "pack": {
+      "back": "Back to Marketplace",
+      "contents": "What's inside",
+      "changelog": "Change log",
+      "reviews": "Reviews",
+      "noReviews": "No reviews yet.",
+      "installedCompanies": "{count} companies installed"
+    },
     "nav": {
       "discover": "Discover",
       "bundles": "One-click bundles"

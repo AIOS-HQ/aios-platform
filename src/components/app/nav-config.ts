@@ -187,14 +187,52 @@ export const navSections: NavSection[] = [
  * Sections visible to the given audience. Founders see "all" + "founder" (never
  * the customer-only tool pages); customers see "all" + "customer" (never the
  * Founder OS). Sections with no explicit audience default to "all".
+ *
+ * A customer who owns a company additionally gets the Business section (their
+ * company workspace). It is deliberately NOT part of `navSections`: its hrefs
+ * must not flow into CUSTOMER_HARMONY_PREFIXES — those routes stay behind the
+ * Harmony template's company gate, which renders them only for company owners.
  */
-export function sectionsForAudience(isFounder: boolean): NavSection[] {
-  return navSections.filter((s) => {
+export function sectionsForAudience(isFounder: boolean, hasCompany = false): NavSection[] {
+  const sections = navSections.filter((s) => {
     const audience = s.audience ?? "all";
     if (audience === "all") return true;
     return isFounder ? audience === "founder" : audience === "customer";
   });
+  if (!isFounder && hasCompany) {
+    const primaryIdx = sections.findIndex((s) => s.titleKey === "primary");
+    const insertAt = primaryIdx >= 0 ? primaryIdx + 1 : 0;
+    return [
+      ...sections.slice(0, insertAt),
+      COMPANY_WORKSPACE_SECTION,
+      ...sections.slice(insertAt),
+    ];
+  }
+  return sections;
 }
+
+/**
+ * The company workspace as a customer sees it once they own a company: their
+ * companies, the AI workforce, and the company-scoped operating sections.
+ * Mirrors the routes the Harmony template opens for company owners
+ * (COMPANY_WORKSPACE_PREFIXES) plus the Companies page itself.
+ */
+export const COMPANY_WORKSPACE_SECTION: NavSection = {
+  titleKey: "business",
+  audience: "customer",
+  items: [
+    { href: "/harmony/companies", labelKey: "companies", icon: "Building2" },
+    { href: "/harmony/workforce", labelKey: "workforce", icon: "Users" },
+    { href: "/harmony/content", labelKey: "content", icon: "Clapperboard" },
+    { href: "/harmony/comms", labelKey: "comms", icon: "MessageSquare" },
+    { href: "/harmony/social", labelKey: "social", icon: "Share2" },
+    { href: "/harmony/autonomy", labelKey: "autonomy", icon: "Sparkles" },
+    { href: "/harmony/code", labelKey: "code", icon: "Code2" },
+    { href: "/harmony/oversight", labelKey: "oversight", icon: "Eye" },
+    { href: "/harmony/briefing", labelKey: "briefing", icon: "ListChecks" },
+    { href: "/harmony/executive", labelKey: "executive", icon: "Gauge" },
+  ],
+};
 
 export function isNavItemActive(pathname: string, item: NavItem): boolean {
   const current = normalizeNavPathname(pathname);
@@ -223,10 +261,22 @@ export function normalizeNavPathname(pathname: string): string {
 const LEGACY_CUSTOMER_REDIRECTS = ["/harmony/advisor", "/harmony/brain"];
 
 /**
+ * Company creation + management routes. These are not sidebar items, but they
+ * are the ONLY path by which a customer creates their first company (the
+ * Company Builder and the Companies page with its create dialog) and manages
+ * the companies they own. They must stay customer-reachable: gating them
+ * behind the Founder OS made company creation impossible for new accounts —
+ * every other company-scoped surface (workforce, marketplace installs, …)
+ * depends on a company existing.
+ */
+const COMPANY_CREATION_PREFIXES = ["/harmony/build", "/harmony/companies"];
+
+/**
  * Customer-experience path prefixes under /harmony — derived from the
  * non-founder nav sections ("all" + "customer", the single source of truth)
- * plus legacy redirect routes. Used to gate founder routes: any /harmony path
- * NOT listed here is treated as founder-only.
+ * plus legacy redirect routes and the company creation/management routes.
+ * Used to gate founder routes: any /harmony path NOT listed here is treated
+ * as founder-only.
  */
 export const CUSTOMER_HARMONY_PREFIXES: string[] = [
   ...navSections
@@ -234,6 +284,7 @@ export const CUSTOMER_HARMONY_PREFIXES: string[] = [
     .flatMap((s) => s.items.map((i) => i.href))
     .filter((href) => href.startsWith("/harmony/")),
   ...LEGACY_CUSTOMER_REDIRECTS,
+  ...COMPANY_CREATION_PREFIXES,
 ];
 
 /**
@@ -251,4 +302,60 @@ export function isFounderHarmonyPath(pathname: string): boolean {
     (p) => pathname === p || pathname.startsWith(`${p}/`),
   );
   return !isCustomer;
+}
+
+/**
+ * Founder OS sections whose content is entirely company-scoped: the AI
+ * workforce, content, comms, social, autonomy, Mason's code room, developer,
+ * executive, oversight, and the briefing. For an account with NO company these
+ * have nothing to show, so instead of silently bouncing the user to the
+ * personal dashboard (which reads as "the product is empty"), the Harmony
+ * template renders an explicit "create a company first" panel pointing at the
+ * Company Builder. Sections with a genuine no-company equivalent (e.g.
+ * approvals → /settings/approvals, activity → /settings/activity) are NOT
+ * listed here and keep the plain redirect.
+ */
+export const COMPANY_GATED_HARMONY_PREFIXES: readonly string[] = [
+  "/harmony/workforce",
+  "/harmony/content",
+  "/harmony/comms",
+  "/harmony/social",
+  "/harmony/autonomy",
+  "/harmony/code",
+  "/harmony/developer",
+  "/harmony/executive",
+  "/harmony/oversight",
+  "/harmony/briefing",
+];
+
+export function isCompanyGatedHarmonyPath(pathname: string): boolean {
+  return COMPANY_GATED_HARMONY_PREFIXES.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`),
+  );
+}
+
+/**
+ * The subset of company-gated sections that ARE the customer's company
+ * workspace: once the account owns a company, the Harmony template lets the
+ * owner through to these (the pages are company-scoped and resolve the
+ * owner's primary company). `/harmony/developer` is excluded — it is the
+ * platform operator's connector-configuration surface and stays admin-only
+ * by its own design.
+ */
+export const COMPANY_WORKSPACE_PREFIXES: readonly string[] = [
+  "/harmony/workforce",
+  "/harmony/content",
+  "/harmony/comms",
+  "/harmony/social",
+  "/harmony/autonomy",
+  "/harmony/code",
+  "/harmony/executive",
+  "/harmony/oversight",
+  "/harmony/briefing",
+];
+
+export function isCompanyWorkspacePath(pathname: string): boolean {
+  return COMPANY_WORKSPACE_PREFIXES.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`),
+  );
 }

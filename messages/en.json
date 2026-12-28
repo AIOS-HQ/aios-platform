@@ -277,6 +277,7 @@
     "pendingCount": "{count} pending",
     "sections": {
       "primary": "Primary",
+      "business": "Business",
       "command": "Command Center",
       "personal": "Personal",
       "aios": "AIOS",
@@ -1003,6 +1004,12 @@
       "tooLong": "That's too long — please shorten it.",
       "generic": "Something went wrong. Please try again."
     }
+  },
+  "companyGate": {
+    "title": "Create a company first",
+    "description": "This section runs inside a company — your AI workforce, content, communications, and operations all live in a company workspace. You don't have one yet. Create your first company and this section opens right up.",
+    "cta": "Create your company",
+    "back": "Back to my dashboard"
   },
   "tasks": {
     "title": "Tasks",

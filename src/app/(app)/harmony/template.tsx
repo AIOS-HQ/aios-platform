@@ -5,7 +5,13 @@ import { getTranslations } from "next-intl/server";
 import { CreditCard } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/user";
 import { currentUserIsAdmin } from "@/lib/auth/roles";
-import { isFounderHarmonyPath } from "@/components/app/nav-config";
+import {
+  isCompanyGatedHarmonyPath,
+  isCompanyWorkspacePath,
+  isFounderHarmonyPath,
+} from "@/components/app/nav-config";
+import { NoCompanyGate } from "@/components/harmony/no-company-gate";
+import { resolvePrimaryCompanyId } from "@/lib/julius/wiring";
 import {
   enforceHubAccess,
   getBillingNotice,
@@ -19,7 +25,9 @@ import {
  *
  * 1. Founder OS gate — customers experience Harmony (the AI Chief of Staff) and
  *    never the Command Center / governance surfaces. Non-founders hitting a
- *    Founder OS route are routed to their Harmony home. Always runs.
+ *    Founder OS route are routed to their Harmony home — except company-gated
+ *    sections, where a user with no company instead gets an explicit
+ *    "create a company first" panel (see NoCompanyGate). Always runs.
  * 2. Plan gating (PR #6) — applies billing hub access + a past-due notice. Inert
  *    while billing is dormant (Stripe not configured and enforcement off).
  */
@@ -33,7 +41,28 @@ export default async function HarmonyTemplate({
 
   // (1) Founder OS gate — runs regardless of billing state.
   if (isFounderHarmonyPath(pathname) && !(await currentUserIsAdmin())) {
-    redirect("/harmony/personal");
+    // Company-gated sections (workforce, content, comms, …) are the customer's
+    // company workspace. An account with NO company gets an explicit panel
+    // naming the missing prerequisite (never a silent bounce); an account
+    // WITH a company is let through to the workspace sections — owning a
+    // deployed company is the only prerequisite, there is no hidden second
+    // gate. Founder routes that are not company workspace (including the
+    // platform-operator Developer Platform) keep the plain redirect, as do
+    // routes with a genuine no-company equivalent (approvals/activity live
+    // under /settings).
+    if (isCompanyGatedHarmonyPath(pathname)) {
+      const companyId = await resolvePrimaryCompanyId();
+      if (companyId === null) {
+        return <NoCompanyGate />;
+      }
+      if (!isCompanyWorkspacePath(pathname)) {
+        redirect("/harmony/personal");
+      }
+      // Company owner on a workspace path: fall through to the billing gate
+      // and render the section.
+    } else {
+      redirect("/harmony/personal");
+    }
   }
 
   // (2) Fast path: do nothing further until billing is configured or enforced.

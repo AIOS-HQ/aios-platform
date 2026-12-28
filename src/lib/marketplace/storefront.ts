@@ -86,6 +86,33 @@ export async function loadStorefrontContext(
   return { catalog, signal, installedIds, installCounts };
 }
 
+/**
+ * Kinds that get a pack detail page: the storefront's "Packs" categories
+ * (connector / workflow / dashboard / branding / knowledge / founder packs)
+ * plus industry solutions, which are bundles in the same sense. Before this,
+ * pack items rendered only as catalog cards — their detail URL 404'd.
+ */
+export const PACK_DETAIL_KINDS: ReadonlySet<MarketplaceItem["kind"]> = new Set([
+  "connector",
+  "workflow",
+  "dashboard",
+  "industry",
+  "branding_pack",
+  "knowledge_pack",
+  "founder_pack",
+]);
+
+/** Detail-page href for an item, by kind — workers and packs have one. Pure. */
+export function detailHrefForItem(it: MarketplaceItem): string | undefined {
+  if (it.kind === "workforce" && it.slug.startsWith("worker-")) {
+    return `/harmony/marketplace/workers/${it.slug.slice("worker-".length)}`;
+  }
+  if (PACK_DETAIL_KINDS.has(it.kind)) {
+    return `/harmony/marketplace/packs/${it.slug}`;
+  }
+  return undefined;
+}
+
 /** Map a live MarketplaceItem to the storefront card's DisplayItem shape. Pure. */
 export function toDisplayItem(it: MarketplaceItem): DisplayItem {
   const r = averageRating(it);
@@ -105,10 +132,7 @@ export function toDisplayItem(it: MarketplaceItem): DisplayItem {
     dependencies: (ver?.dependencies ?? []).map((d) => d.itemId),
     deploymentMinutes: 3,
     changelog: it.versions.slice(0, 5).map((v) => `v${v.version}${v.changelog ? ` — ${v.changelog}` : ""}`),
-    detailHref:
-      it.kind === "workforce" && it.slug.startsWith("worker-")
-        ? `/harmony/marketplace/workers/${it.slug.slice("worker-".length)}`
-        : undefined,
+    detailHref: detailHrefForItem(it),
   };
 }
 

@@ -16,6 +16,25 @@
       "data": "Datos",
       "social": "Social"
     },
+    "categories": {
+      "communication": "Comunicacion",
+      "business": "Negocio",
+      "productivity": "Productividad",
+      "storage": "Almacenamiento",
+      "ai": "IA",
+      "office_devices": "Dispositivos de oficina",
+      "development": "Desarrollo",
+      "data": "Datos",
+      "social": "Social"
+    },
+    "providers": {
+      "openai": "Modelos de IA que impulsan el razonamiento, la redaccion y el analisis de Harmony.",
+      "google_calendar": "Tu calendario: Harmony consulta tu disponibilidad y agenda en tu nombre.",
+      "gmail": "Tu bandeja de entrada: Harmony clasifica, redacta y envia con tu aprobacion.",
+      "youtube": "Tu canal: publicacion y rendimiento de tu contenido en video.",
+      "linkedin": "Tu presencia profesional: publicacion e interaccion en LinkedIn.",
+      "tiktok": "Tu cuenta de TikTok: publicacion y rendimiento de videos cortos."
+    },
     "auth": {
       "oauth2": "Inicio seguro",
       "api_key": "Clave gestionada",
@@ -24,10 +43,17 @@
     },
     "status": {
       "connected": "Conectado",
+      "active": "Activo",
       "expired": "Reautorizar",
       "available": "Listo para conectar",
       "comingSoon": "Requiere configuracion"
     },
+    "actions": {
+      "connect": "Conectar",
+      "disconnect": "Desconectar",
+      "error": "Algo salio mal. Intentalo de nuevo."
+    },
+    "note": "Las conexiones se cifran y se guardan de forma segura. Desconectar un proveedor retira el acceso de AIOS de inmediato; no elimina ningun dato del proveedor.",
     "capabilities": "{read} lectura / {write} escritura",
     "noCapabilitiesYet": "Las capacidades se activan al conectar.",
     "lastConnected": "Conectado {date}",

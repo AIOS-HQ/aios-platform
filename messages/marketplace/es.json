@@ -61,6 +61,14 @@
       "roadmap": "Hoja de ruta futura",
       "notPublished": "Aún no publicado en el Marketplace."
     },
+    "pack": {
+      "back": "Volver al Marketplace",
+      "contents": "Contenido del paquete",
+      "changelog": "Registro de cambios",
+      "reviews": "Reseñas",
+      "noReviews": "Aún no hay reseñas.",
+      "installedCompanies": "{count} empresas instaladas"
+    },
     "nav": {
       "discover": "Descubrir",
       "bundles": "Paquetes de un clic"
