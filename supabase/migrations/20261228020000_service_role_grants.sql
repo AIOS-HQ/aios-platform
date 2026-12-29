@@ -1,0 +1,32 @@
+-- ============================================================================
+-- AIOS — Round 10: restore the standard service_role data grants in public.
+--
+-- Found live 2026-12-28 during the Event Mesh shadow smoke: the first
+-- delivery ever claimed by the standalone worker dead-lettered in <1s with
+-- last_error 'agent_message_not_found'. The worker log showed the true
+-- cause: "[event-mesh/workforce] load message permission denied for table
+-- agent_messages".
+--
+-- information_schema.role_table_grants on production showed why:
+-- service_role held ONLY references/trigger/truncate on agent_messages and
+-- activity_events — no select/insert/update/delete at all — while
+-- authenticated and postgres held full DML. Production's tables were
+-- created outside the usual Supabase dashboard path, so the platform's
+-- default service_role grants were never applied. Every mesh operation
+-- that worked until then ran inside SECURITY DEFINER functions (owner
+-- context); the handlers' first direct PostgREST read exposed the gap.
+--
+-- The workforce handlers are written against the service-role admin client
+-- (see src/lib/event-mesh/workforce-client.ts), which is the platform's
+-- designed posture for a server worker: service_role bypasses RLS and is
+-- tenant-scoped by the handlers' own user_id/company_id filters. This
+-- migration restores exactly that standard posture. It does not change
+-- anon/authenticated grants or any RLS policy.
+--
+-- Applied to production 2026-12-28 ~23:45 AST ahead of this file (the
+-- go-live could not wait for the push); this file makes the repo converge
+-- with production. Idempotent.
+-- ============================================================================
+
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
