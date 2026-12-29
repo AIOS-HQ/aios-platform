@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 
 export type MasonExecutionLedgerEventType =
@@ -141,6 +142,60 @@ export function createMasonExecutionId(input: {
     branch.toLowerCase().replace(/[^a-z0-9/._-]+/g, "-").slice(0, 64),
     objective,
   ].join(":");
+}
+
+/**
+ * The mason_execution_events.idempotency_key column carries a check
+ * constraint (char_length between 8 and 255). Every key written to that
+ * column must be built here so the bound holds BY CONSTRUCTION for any
+ * execution ID and any component values: components are joined verbatim
+ * while the result fits, and an over-long key is replaced by a bounded
+ * prefix plus a SHA-256 digest of the full intended key — deterministic
+ * (dedupe on the unique index keeps working) and unique (the digest
+ * covers the entire untruncated key).
+ *
+ * Components must be short fixed tokens (state names, operation kinds,
+ * counters, SHAs, PR numbers) — never free text. Free-text detail (plan
+ * summaries, runtime summaries, error text) belongs in the unbounded
+ * summary column. (Dec 29, 2026: the closed loop embedded the plan
+ * summary in the plan_ready key, producing a ≥352-char key that violated
+ * the constraint and killed the run before its approval payload existed.)
+ */
+export const MASON_LEDGER_IDEMPOTENCY_KEY_MAX = 255;
+
+export function buildMasonLedgerIdempotencyKey(
+  executionId: string,
+  ...components: string[]
+): string {
+  const raw = [executionId, ...components].join(":");
+  if (raw.length <= MASON_LEDGER_IDEMPOTENCY_KEY_MAX) return raw;
+  const digest = createHash("sha256").update(raw).digest("hex");
+  const prefixBudget = MASON_LEDGER_IDEMPOTENCY_KEY_MAX - digest.length - 1;
+  return `${raw.slice(0, prefixBudget)}:${digest}`;
+}
+
+/**
+ * Idempotency key for one closed-loop state append. The key carries the
+ * execution ID, the loop marker and the state — never the state's detail
+ * (plan summaries and runtime summaries are free text of unbounded
+ * length; they stay in the summary column). The only discriminator is
+ * the attempt counter for states the loop legitimately re-appends after
+ * a correction / remediation cycle (`post_correction_attempt_N`,
+ * `post_remediation_attempt_N`, `attempt_N` details); the counter is
+ * extracted from the detail so no free text reaches the key.
+ */
+export function buildMasonClosedLoopIdempotencyKey(
+  executionId: string,
+  state: string,
+  detail?: string | null,
+): string {
+  const attempt = detail?.match(/attempt_(\d+)/)?.[1];
+  return buildMasonLedgerIdempotencyKey(
+    executionId,
+    "closed_loop",
+    state,
+    ...(attempt ? [`attempt_${attempt}`] : []),
+  );
 }
 
 export async function appendMasonLedgerEvent(

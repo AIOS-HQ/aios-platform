@@ -8,7 +8,7 @@ import { getConnector } from "@/lib/integrations/connectors";
 import { isConnectorConfigured } from "@/lib/integrations/connector-config";
 import { getConnections } from "@/lib/integrations/connections";
 import { emitActivity } from "@/lib/harmony/os/events";
-import { appendMasonLedgerEvent } from "@/lib/harmony/code/mason-ledger";
+import { appendMasonLedgerEvent, buildMasonLedgerIdempotencyKey } from "@/lib/harmony/code/mason-ledger";
 import { getCanonicalVercelDeploymentStatus } from "@/lib/integrations/clients/vercel";
 import { assertMasonExecutionIdentity, type MasonExecutionIdentity } from "@/lib/harmony/code/mason-execution-identity";
 import type { MasonEngineeringTaskContract } from "@/lib/harmony/code/mason-engineering-task";
@@ -287,7 +287,7 @@ export async function runMasonProductionRuntime(
       requires_approval: readiness.requires_approval,
       approval_id: readiness.approval_id ?? null,
     },
-    idempotencyKey: `${executionId}:policy_evaluated`,
+    idempotencyKey: buildMasonLedgerIdempotencyKey(executionId, "policy_evaluated"),
   });
   if (readiness.requires_approval) {
     await appendMasonLedgerEvent({
@@ -301,7 +301,7 @@ export async function runMasonProductionRuntime(
       resultStatus: "blocked",
       summary: "Mason execution paused for founder approval.",
       metadata: { reason: readiness.reason },
-      idempotencyKey: `${executionId}:approval_requested`,
+      idempotencyKey: buildMasonLedgerIdempotencyKey(executionId, "approval_requested"),
     });
     return {
       status: "blocked",
@@ -327,7 +327,7 @@ export async function runMasonProductionRuntime(
       failureClassification: "policy_blocked",
       summary: `Execution blocked: ${readiness.reason}`,
       metadata: {},
-      idempotencyKey: `${executionId}:execution_failed_blocked`,
+      idempotencyKey: buildMasonLedgerIdempotencyKey(executionId, "execution_failed_blocked"),
     });
     return {
       status: "blocked",
@@ -355,7 +355,7 @@ export async function runMasonProductionRuntime(
       failureClassification: "connector_failure",
       summary: `Mason runtime blocked. GitHub=${health.github}, Vercel=${health.vercelStatus} (${health.vercelEvidenceTier}), Harmony=${health.harmony}.`,
       metadata: health,
-      idempotencyKey: `${executionId}:execution_failed_health`,
+      idempotencyKey: buildMasonLedgerIdempotencyKey(executionId, "execution_failed_health"),
     });
     return {
       status: "blocked",

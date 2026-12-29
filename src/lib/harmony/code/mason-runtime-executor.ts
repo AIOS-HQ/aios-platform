@@ -17,6 +17,7 @@ import {
 } from "@/lib/harmony/code/mason-rollback";
 import {
   appendMasonLedgerEvent,
+  buildMasonLedgerIdempotencyKey,
   type AppendMasonLedgerEventInput,
 } from "@/lib/harmony/code/mason-ledger";
 import type { MasonExecutionIdentity } from "@/lib/harmony/code/mason-execution-identity";
@@ -266,7 +267,7 @@ export async function executeMasonRuntimePlan(
         branch: plan.bridge.scopedPlan.branchName,
         objective: input.objective,
       },
-      idempotencyKey: `${executionId}:execution_started`,
+      idempotencyKey: buildMasonLedgerIdempotencyKey(executionId, "execution_started"),
     });
   }
   let runtimeState: MasonRuntimeState =
@@ -313,7 +314,7 @@ export async function executeMasonRuntimePlan(
         capabilityId: operation.capabilityId,
         approved: operation.approved,
       },
-      idempotencyKey: `${executionId}:op_started:${operation.kind}:${results.length}`,
+      idempotencyKey: buildMasonLedgerIdempotencyKey(executionId, "op_started", operation.kind, String(results.length)),
     });
 
     const result = await executeOperation(operation, adapters);
@@ -342,7 +343,7 @@ export async function executeMasonRuntimePlan(
       metadata: {
         error: result.error ?? null,
       },
-      idempotencyKey: `${executionId}:op_done:${operation.kind}:${results.length}`,
+      idempotencyKey: buildMasonLedgerIdempotencyKey(executionId, "op_done", operation.kind, String(results.length)),
     });
 
     if (result.status === "blocked" || result.status === "failed" || result.status === "skipped") break;

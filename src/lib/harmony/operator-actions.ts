@@ -33,7 +33,7 @@ import {
 import { buildEnvelopePromptContext } from "@/lib/harmony/envelope-context";
 import { handleMasonEngineeringMessage } from "@/lib/workforce/mason-action";
 import { masonOwnsEngineeringTask } from "@/lib/harmony/code/mason";
-import { isMasonAddressedMessage } from "@/lib/workforce/mason-intent";
+import { isMasonAddressedEngineeringRequest } from "@/lib/workforce/mason-intent";
 import type { OperatorResult } from "@/lib/ai/types";
 import type { PersonalGoal, PersonalNote, PersonalTask } from "@/types/database";
 
@@ -108,25 +108,10 @@ function isReflectionRequest(input: string): boolean {
   ].some((p) => lower.includes(p));
 }
 
-/**
- * True when the founder explicitly addresses Mason AND the message carries a
- * software-engineering signal Mason owns. Such requests must ALWAYS reach
- * Mason's governed runtime (handleMasonEngineeringMessage) — never the
- * free-form chat model.
- *
- * Why this check runs before detectIntent: detectIntent's negation guard
- * ("do not merge", "do not deploy", …) vetoes the whole message, so an
- * execution request carrying a scoped guardrail — exactly how the Dec 29
- * live test was phrased ("…open a pull request. Do not merge the pull
- * request.") — classified as "general", streamed as free-form chat, and the
- * chat model narrated a branch/commit/PR completion that never happened. No
- * approval payload, no ledger, no GitHub writes. The runtime owns every
- * reply for these requests: plan, approval pause, execution evidence, or a
- * blocked reason.
- */
-function isMasonAddressedEngineeringRequest(text: string): boolean {
-  return isMasonAddressedMessage(text) && masonOwnsEngineeringTask(text);
-}
+// The Mason-addressed ∧ engineering-task predicate is shared with the
+// per-agent workforce chat: it lives in @/lib/workforce/mason-intent as
+// isMasonAddressedEngineeringRequest so every chat surface applies the
+// identical test and routes matches into Mason's governed runtime.
 
 /**
  * Invoke Mason's governed runtime for an engineering request and shape its

@@ -7,7 +7,12 @@ import {
   type MasonRequesterAuthorization,
 } from "@/lib/harmony/code/mason-engineering-task";
 import { createMasonExecutionIdentity } from "@/lib/harmony/code/mason-execution-identity";
-import { appendMasonLedgerEvent, listMasonExecutionTimeline } from "@/lib/harmony/code/mason-ledger";
+import {
+  appendMasonLedgerEvent,
+  buildMasonClosedLoopIdempotencyKey,
+  buildMasonLedgerIdempotencyKey,
+  listMasonExecutionTimeline,
+} from "@/lib/harmony/code/mason-ledger";
 import {
   runMasonProductionRuntime,
   type MasonProductionRuntimeResult,
@@ -433,13 +438,26 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
           resultStatus: state === "failed" || state === "escalated" || state === "ci_failed" ? "failed" : state === "approval_pending" || state === "merge_blocked" || state === "ci_pending" ? "blocked" : "ok",
           summary: detail ?? state,
           metadata: { state, correlationId: identity.correlationId, taskVersion: task.version },
-          idempotencyKey: `${identity.executionId}:closed_loop:${state}:${detail ?? "none"}`,
+          idempotencyKey: buildMasonClosedLoopIdempotencyKey(identity.executionId, state, detail),
         });
       } catch (error) {
         if (isNextRequestScopeError(error)) return;
         throw error;
       }
-      if (!appended) throw new Error(`ledger_append_failed:${state}`);
+      if (!appended) {
+        // A failed audit write must never abort a governed run: the
+        // approval gate is the safety boundary, not the ledger. The
+        // underlying insert error is already logged by
+        // appendMasonLedgerEvent ("[mason-ledger] append …"); log the
+        // affected state here at error level so the loss stays visible
+        // in the server logs, and continue — mirroring the saveSnapshot
+        // adapter's tolerance below. (Dec 29, 2026: a plan_ready append
+        // failure threw ledger_append_failed:plan_ready and killed the
+        // run before its approval payload existed.)
+        console.error(
+          `[mason-action] ledger append failed for state ${state} (execution ${identity.executionId}); continuing without the audit row`,
+        );
+      }
     },
     buildFinalReport: async ({ terminalState, states, validationAttempts, ciAttempts, ciPassed, merged, unresolvedGate }) => ({
       terminalState,
@@ -489,7 +507,13 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
           resultStatus: unresolvedGate ? "blocked" : "ok",
           summary: "mason_closed_loop_snapshot_saved",
           metadata: { currentState, completedStates, validationAttempts, ciAttempts, unresolvedGate, updatedAt, correlationId: identity.correlationId },
-          idempotencyKey: `${identity.executionId}:closed_loop_snapshot:${currentState}:${validationAttempts}:${ciAttempts}`,
+          idempotencyKey: buildMasonLedgerIdempotencyKey(
+            identity.executionId,
+            "closed_loop_snapshot",
+            currentState,
+            String(validationAttempts),
+            String(ciAttempts),
+          ),
         });
       } catch (error) {
         if (!isNextRequestScopeError(error)) throw error;

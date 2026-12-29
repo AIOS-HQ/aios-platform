@@ -23,6 +23,8 @@
  * an imperative work order.
  */
 
+import { masonOwnsEngineeringTask } from "@/lib/harmony/code/mason";
+
 export type MasonChatIntent = "read_only" | "execution" | "conversation";
 
 const READ_ONLY_SIGNALS: readonly RegExp[] = [
@@ -124,6 +126,33 @@ export function isMasonAddressedMessage(message: string): boolean {
   const text = (message ?? "").trim();
   if (!text) return false;
   return MASON_ADDRESSEE_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+/**
+ * The shared governed-routing predicate for every chat surface: the
+ * founder explicitly addresses Mason AND the message carries a
+ * software-engineering signal Mason owns (masonOwnsEngineeringTask).
+ * Such requests must ALWAYS reach Mason's governed runtime
+ * (handleMasonEngineeringMessage) — never a free-form chat model,
+ * regardless of which surface or which selected agent received them.
+ *
+ * Why the check must run before intent detection on surfaces that have
+ * it: a negation guard ("do not merge", "do not deploy", …) vetoes the
+ * whole message, so an execution request carrying a scoped guardrail —
+ * exactly how the Dec 29, 2026 live test was phrased ("…open a pull
+ * request. Do not merge the pull request.") — classifies as "general",
+ * streams as free-form chat, and the chat model narrates a
+ * branch/commit/PR completion that never happened. No approval payload,
+ * no ledger, no GitHub writes. The runtime owns every reply for these
+ * requests: plan, approval pause, execution evidence, or a blocked
+ * reason.
+ *
+ * This is the single implementation of the addressed∧owns test: the
+ * operator console and the per-agent workforce chat both import it from
+ * here so the surfaces can never drift apart.
+ */
+export function isMasonAddressedEngineeringRequest(message: string): boolean {
+  return isMasonAddressedMessage(message) && masonOwnsEngineeringTask(message);
 }
 
 export function isReadOnlyMasonConversation(message: string): boolean {

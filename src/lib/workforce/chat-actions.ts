@@ -8,6 +8,7 @@ import { resolvePrimaryCompanyId } from "@/lib/julius/wiring";
 import { recordAgentChatExchange, sendAgentChat } from "@/lib/workforce/chat";
 import {
   classifyMasonMessage,
+  isMasonAddressedEngineeringRequest,
   isMasonExecutionRequest,
 } from "@/lib/workforce/mason-intent";
 import { getAiosAgent } from "@/lib/workforce/registry";
@@ -322,6 +323,90 @@ export async function sendAgentChatAction(
             ? `${result.summary} (ref: ${correlationId})`
             : "",
       };
+    }
+
+    // Governed-routing screen for every non-Mason agent's chat: a message
+    // explicitly addressed to Mason that carries an engineering signal is
+    // a work order for Mason's governed runtime, no matter which agent's
+    // page received it. Without this screen it would fall through to
+    // sendAgentChat below — a free-form persona completion that can
+    // narrate an execution that never happened (the latent hole behind
+    // the Dec 29, 2026 diagnosis). The predicate is the operator
+    // console's own, shared from mason-intent; the routing mirrors the
+    // operator route exactly: the runtime's real result, or — when the
+    // runtime itself cannot be reached — the honest fallback. Never the
+    // persona model.
+    if (isMasonAddressedEngineeringRequest(message)) {
+      await logMasonChatPhase("mason_chat_path_selected", {
+        correlationId,
+        userId,
+        companyId,
+        executionId,
+        agentKey: agent,
+        intentCategory: "engineering_mutation",
+        readonlyGuardResult: false,
+        selectedPath: "engineering_execution",
+        functionName: "sendAgentChatAction",
+      });
+
+      let assistantMessage: string;
+      try {
+        const founderVerified = await currentUserIsAdmin();
+        const mason = await handleMasonEngineeringMessage({
+          userId,
+          companyId,
+          message,
+          founderApproved: false,
+          requesterAuthorization: {
+            role: founderVerified ? "admin" : "system",
+            verified: founderVerified,
+            source: "server_session",
+          },
+        });
+        executionId =
+          typeof mason.diagnostics?.executionId === "string"
+            ? mason.diagnostics.executionId
+            : null;
+        assistantMessage = [
+          "Routed to Mason through the Unified Autonomy Policy Engine.",
+          mason.summary,
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+      } catch (e) {
+        console.error("[chat-actions] Mason engineering routing failed", e);
+        assistantMessage =
+          "I routed this to Mason, but Mason's governed runtime could not be reached, so nothing was executed. No branch, commit, or pull request was created. Please try again in a moment.";
+      }
+
+      const ok = await recordAgentChatExchange({
+        userId,
+        companyId,
+        agent,
+        userMessage: message,
+        assistantMessage,
+        refs: { routed_to_mason: true, correlationId },
+      });
+      if (!ok) return { status: "error", message: t("errors.generic") };
+
+      currentPhase = "mason_chat_response_returned";
+      await logMasonChatPhase(currentPhase, {
+        correlationId,
+        userId,
+        companyId,
+        executionId,
+        agentKey: agent,
+        intentCategory: "engineering_mutation",
+        readonlyGuardResult: false,
+        selectedPath: "engineering_execution",
+        functionName: "sendAgentChatAction",
+      }, {
+        actionStatus: "success",
+      });
+
+      revalidatePath(`/harmony/workforce/${agent}`);
+
+      return { status: "success", message: "" };
     }
 
     const ok = await sendAgentChat({ userId, companyId, agent, message });
