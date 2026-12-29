@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import {
   appendSkillContext,
   consultCompanySkills,
@@ -50,7 +51,7 @@ export async function listObjectives(
   opts?: { companyId?: string | null; agent?: string; status?: ObjectiveStatus; limit?: number },
 ): Promise<AgentObjective[]> {
   if (!userId) return [];
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   let q = supabase.from("agent_objectives").select("*").eq("user_id", userId);
   if (opts?.companyId) q = q.eq("company_id", opts.companyId);
   if (opts?.agent) q = q.eq("agent", opts.agent);

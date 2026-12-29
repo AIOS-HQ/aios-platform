@@ -2,6 +2,7 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 
 /**
  * Operational logging (server-only) — production visibility for autonomous
@@ -85,7 +86,7 @@ export async function countUnresolvedOps(
   level?: OpsLevel,
 ): Promise<number> {
   if (!userId) return 0;
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   let q = supabase
     .from("ops_events")
     .select("id", { count: "exact", head: true })

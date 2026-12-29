@@ -106,6 +106,17 @@ export default async function MarketplacePage() {
   // Collections — the curated rows behind the header's "Collections: N"
   // claim, rendered by name with their items (previously no page showed
   // them; only the separate One-Click Bundles page existed).
+  //
+  // ONE SOURCE OF TRUTH for the count: the header below prints
+  // collectionSections.length — the length of THIS array, the exact
+  // sections this page renders — never the view-model summary's
+  // parallel collections number. That summary value is a second
+  // derivation computed inside the view model; live passes (Rounds 2–3)
+  // observed the header claiming collections whose sections were not
+  // on the page, which is only possible while the claim and the
+  // rendered shelves are computed in two places. Deriving the claim
+  // from the rendered array makes a count-without-sections state
+  // unrepresentable on this page.
   const collectionSections = storefront.collections.map((collection) => ({
     collection,
     items: collection.items.map(enrich),
@@ -151,7 +162,7 @@ export default async function MarketplacePage() {
         <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm text-muted-foreground">
           <p>{t("trust")}</p>
           <p className="mt-1 text-xs">
-            {t("browse")}: {browseTotal} · Installed: {storefront.summary.installedItems} · Collections: {storefront.summary.collections}
+            {t("browse")}: {browseTotal} · Installed: {storefront.summary.installedItems} · Collections: {collectionSections.length}
           </p>
         </div>
 

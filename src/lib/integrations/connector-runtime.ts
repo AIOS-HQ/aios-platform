@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import { getConnector } from "@/lib/integrations/connectors";
 import { isConnectorConfigured } from "@/lib/integrations/connector-config";
 import { evaluateConnectorRun, buildConnectorApprovalPayload } from "@/lib/harmony/autonomy/connector-policy";
@@ -40,7 +40,7 @@ async function audit(
   result: Record<string, unknown> | null = null,
 ): Promise<void> {
   try {
-    const supabase = await createClient();
+    const supabase = await createWorkforceClient();
 
     await supabase.from("agent_actions").insert({
       user_id: userId,

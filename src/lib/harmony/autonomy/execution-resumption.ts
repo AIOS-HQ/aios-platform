@@ -118,8 +118,8 @@ function defaultDeps(): ResumeDeps {
       });
     },
     runWorkItem: async (userId, workItemId) => {
-      const { createClient } = await import("@/lib/supabase/server");
-      const supabase = await createClient();
+      const { createWorkforceClient } = await import("@/lib/event-mesh/workforce-client");
+      const supabase = await createWorkforceClient();
       const { data } = await supabase
         .from("work_items")
         .select("*")

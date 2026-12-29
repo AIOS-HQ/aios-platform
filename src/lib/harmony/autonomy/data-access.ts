@@ -14,6 +14,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import type {
   FounderDirective,
   ApprovalPayload,
@@ -80,7 +81,7 @@ export async function getActiveDirectives(
   agent: AutonomyAgent,
   domain: AutonomyDomain,
 ): Promise<FounderDirective[]> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
 
   const now = new Date().toISOString();
   const { data, error } = await supabase
@@ -133,7 +134,7 @@ export async function createApprovalPayload(
   companyId: string | null,
   payload: ApprovalPayload,
 ): Promise<ApprovalPayload | null> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
 
   const { data, error } = await supabase
     .from("approval_payloads")
@@ -196,7 +197,7 @@ export async function getApprovedApprovalPayload(
   userId: string,
   approvalId: string,
 ): Promise<ApprovalPayload | null> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
 
   const { data, error } = await supabase
     .from("approval_payloads")
@@ -323,7 +324,7 @@ export async function recordExecutionResult(
   companyId: string | null,
   result: ExecutionResult,
 ): Promise<ExecutionResult | null> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
 
   const { data, error } = await supabase
     .from("execution_results")
@@ -397,7 +398,7 @@ async function findExecutionResultByIdentity(input: {
   const identity = nonEmptyIdentity(input.value);
   if (!identity) return null;
 
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("execution_results")
     .select("*")

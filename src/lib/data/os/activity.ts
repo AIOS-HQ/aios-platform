@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import type { ActivityEvent } from "@/types/database";
 
 /** List recent activity-feed events, newest first (optionally per company). */
@@ -8,7 +8,7 @@ export async function listActivity(opts?: {
   companyId?: string;
   limit?: number;
 }): Promise<ActivityEvent[]> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   let q = supabase.from("activity_events").select("*");
   if (opts?.companyId) q = q.eq("company_id", opts.companyId);
   const { data, error } = await q

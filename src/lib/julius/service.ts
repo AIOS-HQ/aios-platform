@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import { embed, embeddingsEnabled, toVectorLiteral } from "@/lib/ai/embeddings";
 
 /**
@@ -71,7 +71,7 @@ export async function recordJuliusEntry(
   const content = input.content.trim();
   if (!title || !content) return null;
 
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const importance = Math.min(5, Math.max(1, Math.round(input.importance ?? 3)));
 
   const { data, error } = await supabase
@@ -125,7 +125,7 @@ export async function listJuliusEntries(
   companyId: string,
   options: ListJuliusOptions = {},
 ): Promise<JuliusEntry[]> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   let q = supabase
     .from("julius_entries")
     .select("*")
@@ -167,7 +167,7 @@ export async function searchJuliusSemantic(
   const vec = await embed(term);
   if (!vec) return listJuliusEntries(userId, companyId, { query: term, limit });
 
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase.rpc("match_julius_entries", {
     query_embedding: toVectorLiteral(vec),
     match_user_id: userId,

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import type { Approval, ApprovalStatus } from "@/types/database";
 
 /** List approvals, optionally scoped to a company and/or status. */
@@ -8,7 +9,7 @@ export async function listApprovals(opts?: {
   companyId?: string;
   status?: ApprovalStatus;
 }): Promise<Approval[]> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   let q = supabase.from("approvals").select("*");
   if (opts?.companyId) q = q.eq("company_id", opts.companyId);
   if (opts?.status) q = q.eq("status", opts.status);

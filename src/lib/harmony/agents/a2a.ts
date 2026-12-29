@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import {
   appendSkillContext,
   consultCompanySkills,
@@ -548,7 +549,7 @@ export async function respondToTask(params: {
   const outcome = params.outcome.trim();
   if (!outcome) return null;
 
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data: parentData } = await supabase
     .from("agent_messages")
     .select("*")
@@ -703,7 +704,7 @@ export async function listAgentMessages(
   companyId: string,
   opts?: { limit?: number; agent?: string; status?: AgentMessageStatus },
 ): Promise<AgentMessage[]> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   let q = supabase
     .from("agent_messages")
     .select("*")

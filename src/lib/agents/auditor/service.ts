@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import { getConnections } from "@/lib/integrations/connections";
 import { getLearningSettings } from "@/lib/memory/learning";
 import { classifyTool } from "@/lib/agent/policy";
@@ -74,7 +74,7 @@ const CONFIG_KEYS = [
 async function loadAgentActions(
   userId: string,
 ): Promise<{ tool: string; status: string }[] | null> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("agent_actions")
     .select("tool,status")
