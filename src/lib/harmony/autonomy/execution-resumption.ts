@@ -289,6 +289,22 @@ function validateCanonicalPolicyContext(
   return { ok: true };
 }
 
+/**
+ * Only a genuinely terminal prior result may answer a re-approval from
+ * memory: a completed execution (finished work is never re-run) or a
+ * blocked outcome recorded as non-recoverable. Anything else — in
+ * particular a failed result marked recoverable, such as the
+ * resume_exception row recorded when a runtime could not be invoked —
+ * falls through to a fresh dispatch, whose recording supersedes the
+ * stale row (execution_results.execution_id is UNIQUE).
+ */
+function isTerminalPriorResult(prior: ExecutionResult): boolean {
+  return (
+    prior.status === "completed" ||
+    (prior.status === "blocked" && prior.error?.recoverable === false)
+  );
+}
+
 async function findPriorCanonicalExecution(
   d: ResumeDeps,
   userId: string,
@@ -524,7 +540,7 @@ export async function resumeApprovedExecution(
   }
 
   const prior = await findPriorCanonicalExecution(d, userId, companyId, identity);
-  if (prior) {
+  if (prior && isTerminalPriorResult(prior)) {
     return {
       ok: prior.status === "completed",
       error: prior.status === "completed" ? undefined : prior.error?.message,

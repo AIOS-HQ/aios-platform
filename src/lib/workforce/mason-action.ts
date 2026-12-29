@@ -530,30 +530,50 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
       objective: task.objective,
       repository,
       branch: task.runtimeRequest.branchName,
+      // Only a verified founder approval (approved_payload source or an
+      // explicit founderApproved signal) may resume an approval pause in
+      // the closed loop; any other re-entry keeps the terminal guard.
+      resumeApproved: approved,
     },
     adapters,
     { maxValidationCorrectionAttempts: 0, maxCiRemediationAttempts: 0 },
   );
 
+  const diagnostics = {
+    executionId: identity.executionId,
+    correlationId: identity.correlationId,
+    causationId: identity.causationId,
+    retrievalStatus: retrieval.status,
+    retrievalEntries: retrieval.entries.length,
+    taskVersion: task.version,
+    authorship: authored
+      ? { outcome: authored.requestedOutcome, files: authored.fileChanges.map((change) => change.path) }
+      : null,
+    riskClassification: task.riskClassification,
+    protectedResources: task.protectedResources.map((resource) => ({ kind: resource.kind, path: resource.path })),
+    closedLoopTerminalState: loop.terminalState,
+    contextPackageId: engineeringFoundation.contextPackage.contextId,
+  };
+
   const result = productionResult as MasonProductionRuntimeResult | null;
-  if (!result) throw new Error("mason_production_runtime_not_invoked");
+  if (!result) {
+    // The closed loop short-circuited on a restored terminal snapshot and
+    // never invoked the production runtime (a genuinely finished execution
+    // re-entered, or an approval pause re-entered without a verified
+    // approval). Surface that as a readable blocked outcome naming the
+    // snapshot state — recorded as blocked by callers such as the
+    // approval-resume spine — instead of an opaque throw.
+    return {
+      status: "blocked" as const,
+      summary: `Mason production runtime was not invoked: the closed loop restored a ${loop.terminalState} snapshot for this execution and skipped execution. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
+      pullRequestUrl: null,
+      previewUrl: null,
+      diagnostics,
+    };
+  }
   return {
     ...result,
     summary: `${result.summary} (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
-    diagnostics: {
-      executionId: identity.executionId,
-      correlationId: identity.correlationId,
-      causationId: identity.causationId,
-      retrievalStatus: retrieval.status,
-      retrievalEntries: retrieval.entries.length,
-      taskVersion: task.version,
-      authorship: authored
-        ? { outcome: authored.requestedOutcome, files: authored.fileChanges.map((change) => change.path) }
-        : null,
-      riskClassification: task.riskClassification,
-      protectedResources: task.protectedResources.map((resource) => ({ kind: resource.kind, path: resource.path })),
-      closedLoopTerminalState: loop.terminalState,
-      contextPackageId: engineeringFoundation.contextPackage.contextId,
-    },
+    diagnostics,
   };
 }

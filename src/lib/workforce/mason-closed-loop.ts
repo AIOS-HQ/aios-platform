@@ -50,6 +50,14 @@ export type MasonClosedLoopInput = {
   branch?: string | null;
   pullRequest?: number | null;
   expectedHeadSha?: string | null;
+  /**
+   * Verified founder-approval signal for a re-entry: when the reconstructed
+   * snapshot is an `awaiting_founder_approval` pause and this is true, the
+   * loop resumes the run from its pre-pause position instead of treating
+   * the pause as a terminal state. Every other terminal snapshot still
+   * short-circuits, and an unapproved re-entry is unchanged.
+   */
+  resumeApproved?: boolean;
 };
 
 export type MasonPlan = {
@@ -215,7 +223,15 @@ export async function runMasonClosedLoopExecution(
 ): Promise<MasonClosedLoopResult> {
   const startedAt = nowIso();
   const existing = await adapters.loadSnapshot(input.executionId);
-  if (existing && ["merged", "awaiting_founder_approval", "completed", "failed", "escalated"].includes(existing.terminalState)) {
+  // An awaiting_founder_approval snapshot is a designed pause (its only
+  // legal exit is `completed`), not a terminus: with a verified approval
+  // signal the run resumes below instead of short-circuiting. Merged,
+  // completed, failed and escalated snapshots are genuinely terminal and
+  // short-circuit with or without the signal — the irreversible-repeat
+  // protection this guard exists for.
+  const resumeApprovedPause =
+    input.resumeApproved === true && existing?.terminalState === "awaiting_founder_approval";
+  if (existing && !resumeApprovedPause && ["merged", "awaiting_founder_approval", "completed", "failed", "escalated"].includes(existing.terminalState)) {
     const terminalState = existing.terminalState;
     const states = existing.completedStates.map((state) => ({ state, at: nowIso() }));
     const report = await adapters.buildFinalReport({
@@ -254,7 +270,12 @@ export async function runMasonClosedLoopExecution(
   }
 
   const states: MasonClosedLoopStepRecord[] = [];
-  let current: MasonClosedLoopState = "objective_received";
+  // On an approved resume the run continues from the pre-pause position:
+  // `current` restarts at execution_started (objective_received would make
+  // the first post-resume transition throw invalid_transition), and `done`
+  // keeps the first run's progress minus the pause states themselves, so
+  // approval_pending/completed can be transitioned into again legally.
+  let current: MasonClosedLoopState = resumeApprovedPause ? "execution_started" : "objective_received";
   let validationAttempts = existing?.validationAttempts ?? 0;
   let ciAttempts = existing?.ciAttempts ?? 0;
   let ciPollAttempts = existing?.ciPollAttempts ?? 0;
@@ -263,7 +284,11 @@ export async function runMasonClosedLoopExecution(
   let merged = existing?.irreversible.merged ?? false;
   let unresolvedGate = false;
 
-  const done = new Set<MasonClosedLoopState>(existing?.completedStates ?? []);
+  const done = new Set<MasonClosedLoopState>(
+    resumeApprovedPause
+      ? (existing?.completedStates ?? []).filter((state) => state !== "approval_pending" && state !== "completed")
+      : (existing?.completedStates ?? []),
+  );
 
   const transition = async (to: MasonClosedLoopState, detail?: string, force = false) => {
     if (force || !done.has(to)) {

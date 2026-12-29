@@ -321,6 +321,13 @@ export async function rejectApproval(
 
 /**
  * Record an execution result (audit trail).
+ *
+ * execution_results.execution_id is UNIQUE, so recording upserts on that
+ * column: when a recoverable failure is re-dispatched and records a new
+ * outcome for the same execution, the new row supersedes the stale one
+ * instead of the insert failing on the unique constraint and silently
+ * leaving the audit trail pointing at the old outcome. Recording stays
+ * non-fatal by design — a persistence failure logs and returns null.
  */
 export async function recordExecutionResult(
   userId: string,
@@ -331,26 +338,29 @@ export async function recordExecutionResult(
 
   const { data, error } = await supabase
     .from("execution_results")
-    .insert({
-      user_id: userId,
-      company_id: companyId,
-      execution_id: result.execution_id,
-      request_id: result.request_id ?? null,
-      correlation_id: result.correlation_id ?? null,
-      agent: result.agent,
-      domain: result.domain,
-      action: result.action,
-      status: result.status,
-      required_approval: result.required_approval,
-      approval_id: result.approval_id,
-      founder_approved_at: result.founder_approved_at,
-      completed_at: result.completed_at,
-      result_data: result.result_data,
-      error: result.error,
-      created_at: result.created_at,
-      expires_at: result.expires_at,
-      emitted_to: result.emitted_to,
-    })
+    .upsert(
+      {
+        user_id: userId,
+        company_id: companyId,
+        execution_id: result.execution_id,
+        request_id: result.request_id ?? null,
+        correlation_id: result.correlation_id ?? null,
+        agent: result.agent,
+        domain: result.domain,
+        action: result.action,
+        status: result.status,
+        required_approval: result.required_approval,
+        approval_id: result.approval_id,
+        founder_approved_at: result.founder_approved_at,
+        completed_at: result.completed_at,
+        result_data: result.result_data,
+        error: result.error,
+        created_at: result.created_at,
+        expires_at: result.expires_at,
+        emitted_to: result.emitted_to,
+      },
+      { onConflict: "execution_id" },
+    )
     .select()
     .single();
 
