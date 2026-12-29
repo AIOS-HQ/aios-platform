@@ -1,7 +1,6 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { createClient } from "@/lib/supabase/server";
 import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import {
   appendSkillContext,
@@ -336,7 +335,7 @@ export async function sendAgentMessage(params: {
     return null;
   }
 
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const kind: AgentMessageKind = params.kind ?? "message";
   const risk: AgentMessageRisk = params.risk ?? "routine";
 
@@ -727,7 +726,7 @@ export async function countOpenAgentWork(
   userId: string,
   companyId: string,
 ): Promise<number> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { count, error } = await supabase
     .from("agent_messages")
     .select("id", { count: "exact", head: true })
