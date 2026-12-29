@@ -189,9 +189,12 @@ export async function getApprovalPayload(
 }
 
 /**
- * Load an approved payload for canonical post-approval resume.
- * This intentionally requires status=approved, so resume paths can execute
- * after persistence without re-entering pending-only lookup semantics.
+ * Load a payload by ID only once it is marked approved.
+ *
+ * NOTE: execution resumption does NOT use this loader. Resume runs on the
+ * still-pending payload (see getApprovalPayload) and callers flip the payload
+ * to approved only after a successful resume (flip-after-success), so this
+ * loader serves post-decision reads only.
  */
 export async function getApprovedApprovalPayload(
   userId: string,

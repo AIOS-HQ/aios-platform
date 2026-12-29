@@ -641,7 +641,7 @@ describe("Autonomy Execution Spine", () => {
     const findByCorr = vi.fn(async () => null);
 
     const outcome = await resumeApprovedExecution("user-1", "approval_1", "company-1", {
-      getApprovedApprovalPayload: async () =>
+      getApprovalPayload: async () =>
         payload({
           original_action: "open_pull_request",
           original_params: {
@@ -698,7 +698,7 @@ describe("Autonomy Execution Spine", () => {
     const findByCorr = vi.fn(async () => prior);
 
     const outcome = await resumeApprovedExecution("user-1", "approval_1", "company-1", {
-      getApprovedApprovalPayload: async () =>
+      getApprovalPayload: async () =>
         payload({
           original_action: "open_pull_request",
           original_params: {
@@ -742,7 +742,7 @@ describe("Autonomy Execution Spine", () => {
     }));
 
     const outcome = await resumeApprovedExecution("user-1", "approval_1", "company-1", {
-      getApprovedApprovalPayload: async () =>
+      getApprovalPayload: async () =>
         payload({
           original_action: "open_pull_request",
           original_params: {
@@ -784,7 +784,7 @@ describe("Autonomy Execution Spine", () => {
     const runMason = vi.fn();
 
     const outcome = await resumeApprovedExecution("user-1", "approval_1", "company-1", {
-      getApprovedApprovalPayload: async () =>
+      getApprovalPayload: async () =>
         payload({
           original_action: "open_pull_request",
           original_params: {
@@ -831,7 +831,7 @@ describe("Autonomy Execution Spine", () => {
     }));
 
     const outcome = await resumeApprovedExecution("user-1", "approval_1", "company-1", {
-      getApprovedApprovalPayload: async () =>
+      getApprovalPayload: async () =>
         payload({
           original_action: "open_pull_request",
           original_params: {
@@ -967,7 +967,7 @@ describe("Autonomy Execution Spine", () => {
     }));
 
     await resumeApprovedExecution("user-1", "approval_1", "company-1", {
-      getApprovedApprovalPayload: async () =>
+      getApprovalPayload: async () =>
         payload({
           original_action: "open_pull_request",
           original_params: {
@@ -998,7 +998,7 @@ describe("Autonomy Execution Spine", () => {
     const runConnector = vi.fn(async () => ({ ok: true, status: "executed", message: "ok" }));
 
     await resumeApprovedExecution("user-1", "approval_1", "company-1", {
-      getApprovedApprovalPayload: async () =>
+      getApprovalPayload: async () =>
         payload({
           original_agent: "harmony",
           original_action: "create_issue",
@@ -1046,7 +1046,7 @@ describe("Autonomy Execution Spine", () => {
     };
 
     const first = await resumeApprovedExecution("user-1", "approval_1", "company-1", {
-      getApprovedApprovalPayload: async () =>
+      getApprovalPayload: async () =>
         payload({
           original_action: "open_pull_request",
           original_params: {
@@ -1068,7 +1068,7 @@ describe("Autonomy Execution Spine", () => {
     });
 
     const second = await resumeApprovedExecution("user-1", "approval_1", "company-1", {
-      getApprovedApprovalPayload: async () =>
+      getApprovalPayload: async () =>
         payload({
           original_action: "open_pull_request",
           original_params: {
@@ -1113,7 +1113,7 @@ describe("Autonomy Execution Spine", () => {
     }));
 
     const outcome = await resumeApprovedExecution("user-1", "approval_1", "company-1", {
-      getApprovedApprovalPayload: async () =>
+      getApprovalPayload: async () =>
         payload({
           original_action: "merge_pull_request",
           original_params: {

@@ -105,14 +105,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, status: "rejected", approval_id: approvalId });
   }
 
+  // Resume while still pending; mark approved only if the runtime confirms
+  // (flip-after-success, the same ordering as the autonomy approve route), so
+  // a blocked resume leaves the payload pending and retryable.
+  const resume = await resumeApprovedExecution(identity.userId, approvalId, identity.companyId);
+  if (!resume.ok) {
+    return NextResponse.json({
+      ok: false,
+      status: "approved_resume_blocked",
+      approval_id: approvalId,
+      execution_status: resume.execution_result?.status ?? null,
+      error: resume.error ?? null,
+      execution_result: resume.execution_result ?? null,
+    });
+  }
   const approved = await approveApproval(identity.userId, approvalId);
   if (!approved) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
-  const resume = await resumeApprovedExecution(identity.userId, approvalId, identity.companyId);
   return NextResponse.json({
-    ok: resume.ok,
-    status: resume.ok ? "approved_resumed" : "approved_resume_blocked",
+    ok: true,
+    status: "approved_resumed",
     approval_id: approvalId,
     execution_status: resume.execution_result?.status ?? null,
   });

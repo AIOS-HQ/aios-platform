@@ -114,22 +114,10 @@ export async function POST(request: Request) {
   const companyId = await resolvePrimaryCompanyId();
 
   if (decision === "approve") {
-    const approved = await approveApproval(user.id, approvalId);
-    if (!approved) {
-      tracePhase({ phase: "approval_resume_failed", correlationId, approvalId, userId: user.id, errorCode: "not_found" });
-      return NextResponse.json({ error: "not_found" }, { status: 404 });
-    }
-    tracePhase({
-      phase: "approval_decision_persisted",
-      correlationId,
-      approvalId,
-      userId: user.id,
-      companyId,
-      approvalStatus: "approved",
-      selectedPath: "approve",
-    });
-
     // Resume while still pending; mark approved only if the runtime confirms.
+    // The payload's final status must reflect the resume outcome: a blocked or
+    // failed resume leaves the payload pending (retryable in the Review Queue)
+    // instead of masquerading as a clean approval.
     tracePhase({ phase: "approval_resume_started", correlationId, approvalId, userId: user.id, companyId });
     const resume = await resumeApprovedExecution(user.id, approvalId, companyId);
     tracePhase({
@@ -174,6 +162,28 @@ export async function POST(request: Request) {
         { status: resume.error === "approval_not_found_or_not_approved" ? 409 : (blocked ? 202 : 500) },
       );
     }
+    const approved = await approveApproval(user.id, approvalId);
+    if (!approved) {
+      tracePhase({ phase: "approval_resume_failed", correlationId, approvalId, userId: user.id, companyId, errorCode: "approval_persist_failed" });
+      return NextResponse.json(
+        {
+          ok: false,
+          status: "approve_failed",
+          error: "approval_persist_failed",
+          execution_result: resume.execution_result,
+        },
+        { status: 500 },
+      );
+    }
+    tracePhase({
+      phase: "approval_decision_persisted",
+      correlationId,
+      approvalId,
+      userId: user.id,
+      companyId,
+      approvalStatus: "approved",
+      selectedPath: "approve",
+    });
     await publishAiosEventBestEffort(eventForReference({
       eventType: "approval.resolved",
       userId: user.id,

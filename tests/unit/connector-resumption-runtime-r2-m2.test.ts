@@ -59,8 +59,8 @@ function connectorApproval(
 
 function deps(overrides: Partial<ResumeDeps> = {}): ResumeDeps {
   return {
-    getApprovalPayload: async () => null,
-    getApprovedApprovalPayload: async () => connectorApproval(),
+    getApprovalPayload: async () => connectorApproval(),
+    getApprovedApprovalPayload: async () => null,
     recordExecutionResult: async (_u, _c, result) => result,
     findExecutionResultByExecutionId: async () => null,
     findExecutionResultByRequestId: async () => null,
@@ -99,7 +99,7 @@ describe("connector resumption runtime r2 m2", () => {
       "approval-connector-1",
       "company-1",
       deps({
-        getApprovedApprovalPayload: async () =>
+        getApprovalPayload: async () =>
           connectorApproval(
             {},
             {
@@ -140,7 +140,7 @@ describe("connector resumption runtime r2 m2", () => {
       "approval-connector-1",
       "company-1",
       deps({
-        getApprovedApprovalPayload: async () => connectorApproval({}, { capabilityId: "" }),
+        getApprovalPayload: async () => connectorApproval({}, { capabilityId: "" }),
         runConnector,
       }),
     );
@@ -159,7 +159,7 @@ describe("connector resumption runtime r2 m2", () => {
       "approval-connector-1",
       "company-1",
       deps({
-        getApprovedApprovalPayload: async () => connectorApproval({ expires_at: "2025-01-01T00:00:00Z" }),
+        getApprovalPayload: async () => connectorApproval({ expires_at: "2025-01-01T00:00:00Z" }),
         runConnector,
       }),
     );

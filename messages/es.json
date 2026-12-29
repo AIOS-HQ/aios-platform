@@ -575,7 +575,11 @@
       "deployment": "Despliegue",
       "financial": "Financiero",
       "integration": "Integración",
-      "high_risk": "Alto riesgo"
+      "high_risk": "Alto riesgo",
+      "merge_pull_request": "Fusionar pull request",
+      "deploy_production": "Desplegar en producción",
+      "open_pull_request": "Abrir pull request",
+      "commit_file": "Crear commit"
     },
     "approvalStatus": {
       "pending": "Pendiente",
@@ -1333,7 +1337,8 @@
     }
   },
   "review": {
-    "reject": "Rechazar"
+    "reject": "Rechazar",
+    "resumeBlocked": "Ejecución bloqueada después de la aprobación: {reason}"
   },
   "pwa": {
     "offlineTitle": "No tienes conexión",

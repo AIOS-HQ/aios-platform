@@ -39,8 +39,8 @@ function approval(overrides: Partial<ApprovalPayload> = {}): ApprovalPayload {
 
 function deps(overrides: Partial<ResumeDeps> = {}): ResumeDeps {
   return {
-    getApprovalPayload: async () => null,
-    getApprovedApprovalPayload: async () => approval(),
+    getApprovalPayload: async () => approval(),
+    getApprovedApprovalPayload: async () => null,
     recordExecutionResult: async (_u, _c, result) => result,
     findExecutionResultByExecutionId: async () => null,
     findExecutionResultByRequestId: async () => null,
@@ -73,7 +73,7 @@ describe("execution resumption phased service", () => {
       "approval-1",
       "company-1",
       deps({
-        getApprovedApprovalPayload: async () =>
+        getApprovalPayload: async () =>
           approval({
             expires_at: "2025-01-01T00:00:00Z",
           }),
@@ -94,7 +94,7 @@ describe("execution resumption phased service", () => {
       "approval-1",
       "company-1",
       deps({
-        getApprovedApprovalPayload: async () =>
+        getApprovalPayload: async () =>
           approval({
             original_action: "merge_pull_request",
             original_params: {
@@ -148,7 +148,7 @@ describe("execution resumption phased service", () => {
       "approval-1",
       "company-1",
       deps({
-        getApprovedApprovalPayload: async () =>
+        getApprovalPayload: async () =>
           approval({
             original_params: {
               objective: "Ship Runtime R2",
@@ -186,7 +186,7 @@ describe("execution resumption phased service", () => {
       "approval-1",
       "company-1",
       deps({
-        getApprovedApprovalPayload: async () =>
+        getApprovalPayload: async () =>
           approval({
             original_params: {
               ...approval().original_params,
@@ -222,7 +222,7 @@ describe("execution resumption phased service", () => {
       "approval-1",
       "company-1",
       deps({
-        getApprovedApprovalPayload: async () => {
+        getApprovalPayload: async () => {
           const seeded = approval();
           const params = { ...(seeded.original_params as Record<string, unknown>) };
           delete params.status;
@@ -255,7 +255,7 @@ describe("execution resumption phased service", () => {
       "approval-1",
       "company-1",
       deps({
-        getApprovedApprovalPayload: async () =>
+        getApprovalPayload: async () =>
           approval({
             original_params: {
               ...approval().original_params,
@@ -270,7 +270,7 @@ describe("execution resumption phased service", () => {
               },
             },
           }),
-        getApprovedApprovalPayload: async () =>
+        getApprovalPayload: async () =>
           approval({
             original_action: "merge_pull_request",
             original_params: {

@@ -460,7 +460,12 @@ export async function resumeApprovedExecution(
 ): Promise<ResumeOutcome> {
   const d: ResumeDeps = { ...defaultDeps(), ...deps };
 
-  const approval = await d.getApprovedApprovalPayload(userId, approvalId);
+  // One ordering, one contract: callers resume the still-pending payload and
+  // flip it to approved only after this returns ok (flip-after-success), so
+  // the payload is loaded through the pending loader. Loading by
+  // status='approved' here made resume-while-pending callers (the server
+  // action) permanently unable to find their payload.
+  const approval = await d.getApprovalPayload(userId, approvalId);
   if (!approval) {
     return { ok: false, error: "approval_not_found_or_not_approved" };
   }

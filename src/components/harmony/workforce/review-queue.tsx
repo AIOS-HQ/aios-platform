@@ -81,6 +81,7 @@ export function ReviewQueue({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [resumeOutcomes, setResumeOutcomes] = useState<Record<string, string>>({});
   const router = useRouter();
 
   useEffect(() => {
@@ -94,11 +95,28 @@ export function ReviewQueue({
   ) {
     setBusyId(approvalId);
     try {
-      await fetch("/api/harmony/autonomy/approve", {
+      const res = await fetch("/api/harmony/autonomy/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ approval_id: approvalId, decision, reason: rejectReason }),
       });
+      const body = (await res.json().catch(() => null)) as {
+        status?: string;
+        error?: string;
+        execution_result?: { error?: { message?: string } };
+      } | null;
+      // A non-ok resume (blocked/failed) leaves the payload pending; surface
+      // its recorded reason next to the item instead of discarding the
+      // response, so an approval that did not execute is visibly distinct
+      // from one that did.
+      if (
+        decision === "approve" &&
+        body &&
+        (body.status === "approved_blocked" || body.status === "approved_failed")
+      ) {
+        const outcomeReason = body.execution_result?.error?.message ?? body.error ?? "unknown";
+        setResumeOutcomes((prev) => ({ ...prev, [approvalId]: outcomeReason }));
+      }
       router.refresh();
     } finally {
       setBusyId(null);
@@ -219,6 +237,11 @@ export function ReviewQueue({
                 <span className="text-sm font-medium">{a.label}</span>
                 {a.destructive ? (
                   <Badge variant="destructive" className="text-[10px]">HIGH RISK</Badge>
+                ) : null}
+                {resumeOutcomes[a.approvalId] ? (
+                  <p className="w-full text-xs font-medium text-destructive">
+                    {t("resumeBlocked", { reason: resumeOutcomes[a.approvalId] })}
+                  </p>
                 ) : null}
                 <span className="ml-auto flex gap-1.5">
                   <button

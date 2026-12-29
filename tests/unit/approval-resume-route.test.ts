@@ -85,8 +85,36 @@ describe("approval resume route semantics", () => {
     expect(res.status).toBe(202);
     expect(body.ok).toBe(true);
     expect(body.status).toBe("approved_blocked");
-    expect(approveApproval).toHaveBeenCalledWith("founder-1", "approval-1");
+    // Flip-after-success: a blocked resume must NOT flip the payload to
+    // approved — it stays pending and retryable.
+    expect(approveApproval).not.toHaveBeenCalled();
     expect(resumeApprovedExecution).toHaveBeenCalledTimes(1);
+  });
+
+  it("flips to approved only after a successful resume (flip-after-success ordering)", async () => {
+    resumeApprovedExecution.mockResolvedValue({
+      ok: true,
+      execution_result: {
+        status: "completed",
+        required_approval: true,
+        approval_id: "approval-1",
+        founder_approved_at: "2026-01-01T00:00:01Z",
+      },
+    });
+
+    const { POST } = await import("@/app/api/harmony/autonomy/approve/route");
+    const res = await POST(req({ approval_id: "approval-1", decision: "approve" }));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.status).toBe("approved");
+    expect(resumeApprovedExecution).toHaveBeenCalledTimes(1);
+    expect(approveApproval).toHaveBeenCalledWith("founder-1", "approval-1");
+    // The resume outcome is known before the payload's final status is set.
+    expect(resumeApprovedExecution.mock.invocationCallOrder[0]).toBeLessThan(
+      approveApproval.mock.invocationCallOrder[0],
+    );
   });
 
   it("keeps idempotent behavior on repeated approve after already approved", async () => {
@@ -116,6 +144,7 @@ describe("approval resume route semantics", () => {
     const body = await res.json();
     expect(res.status).toBe(409);
     expect(body.error).toBe("approval_revoked");
+    expect(approveApproval).not.toHaveBeenCalled();
   });
 
   it("returns explicit approved_failed for failed runtime continuation", async () => {
@@ -138,6 +167,7 @@ describe("approval resume route semantics", () => {
     expect(body.ok).toBe(true);
     expect(body.status).toBe("approved_failed");
     expect(body.error).toBe("runtime_unavailable");
+    expect(approveApproval).not.toHaveBeenCalled();
   });
 
   it("returns 400 only for malformed request", async () => {

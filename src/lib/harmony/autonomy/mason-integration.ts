@@ -209,7 +209,34 @@ export async function evaluateMasonExecutionPolicy(
   };
 
   // Evaluate the policy
-  return evaluateAutonomyPolicy(request);
+  const decision = evaluateAutonomyPolicy(request);
+
+  // Embed the canonical policy evidence the resume dispatch validates
+  // (original_params.policyDecision / policyScope) — the same shape the
+  // work-item and connector payload builders write, sourced from the actual
+  // decision just evaluated. Without it, every Mason approval resumed through
+  // execution-resumption blocks deterministically with
+  // missing_policy_decision: the decision is otherwise recorded only in the
+  // execution ledger, which the resume path never reads.
+  if (decision.approval_payload) {
+    decision.approval_payload.original_params = {
+      ...decision.approval_payload.original_params,
+      policyDecision: {
+        decision: decision.decision,
+        requiresApproval: true,
+        approvedAt: decision.audit.evaluated_at,
+        actor: request.actor,
+        agent: request.agent,
+        domain: request.domain,
+        action: request.action,
+      },
+      policyScope: {
+        companyId: companyId ?? null,
+      },
+    };
+  }
+
+  return decision;
 }
 
 /**
