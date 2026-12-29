@@ -101,6 +101,31 @@ export function isMasonExecutionRequest(message: string): boolean {
   return classifyMasonMessage(message) === "execution";
 }
 
+/**
+ * True when a message in a SHARED chat surface (e.g. the Harmony operator
+ * console, where Mason is not the selected agent) is explicitly addressed to
+ * Mason: his name opens the message ("Mason: …", "Mason, …", "@mason …",
+ * "Hey Mason …") or the sender explicitly delegates to him ("ask Mason to …").
+ * Mere mentions ("what did Mason do yesterday?") do not count — the name must
+ * be the addressee, not the topic. The operator router combines this with the
+ * engineering-signal check (masonOwnsEngineeringTask) so an explicitly
+ * Mason-addressed engineering request always reaches Mason's governed
+ * runtime instead of the free-form chat model.
+ */
+const MASON_ADDRESSEE_PATTERNS: readonly RegExp[] = [
+  /^\s*@?mason\b/i,
+  /^\s*(?:hey|hi|hello)\s+@?mason\b/i,
+  /\bask\s+mason\s+to\b/i,
+  /\bhave\s+mason\b/i,
+  /\btell\s+mason\s+to\b/i,
+];
+
+export function isMasonAddressedMessage(message: string): boolean {
+  const text = (message ?? "").trim();
+  if (!text) return false;
+  return MASON_ADDRESSEE_PATTERNS.some((pattern) => pattern.test(text));
+}
+
 export function isReadOnlyMasonConversation(message: string): boolean {
   return classifyMasonMessage(message) === "read_only";
 }

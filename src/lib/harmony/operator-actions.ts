@@ -33,6 +33,7 @@ import {
 import { buildEnvelopePromptContext } from "@/lib/harmony/envelope-context";
 import { handleMasonEngineeringMessage } from "@/lib/workforce/mason-action";
 import { masonOwnsEngineeringTask } from "@/lib/harmony/code/mason";
+import { isMasonAddressedMessage } from "@/lib/workforce/mason-intent";
 import type { OperatorResult } from "@/lib/ai/types";
 import type { PersonalGoal, PersonalNote, PersonalTask } from "@/types/database";
 
@@ -105,6 +106,66 @@ function isReflectionRequest(input: string): boolean {
     "what patterns",
     "what have you observed",
   ].some((p) => lower.includes(p));
+}
+
+/**
+ * True when the founder explicitly addresses Mason AND the message carries a
+ * software-engineering signal Mason owns. Such requests must ALWAYS reach
+ * Mason's governed runtime (handleMasonEngineeringMessage) — never the
+ * free-form chat model.
+ *
+ * Why this check runs before detectIntent: detectIntent's negation guard
+ * ("do not merge", "do not deploy", …) vetoes the whole message, so an
+ * execution request carrying a scoped guardrail — exactly how the Dec 29
+ * live test was phrased ("…open a pull request. Do not merge the pull
+ * request.") — classified as "general", streamed as free-form chat, and the
+ * chat model narrated a branch/commit/PR completion that never happened. No
+ * approval payload, no ledger, no GitHub writes. The runtime owns every
+ * reply for these requests: plan, approval pause, execution evidence, or a
+ * blocked reason.
+ */
+function isMasonAddressedEngineeringRequest(text: string): boolean {
+  return isMasonAddressedMessage(text) && masonOwnsEngineeringTask(text);
+}
+
+/**
+ * Invoke Mason's governed runtime for an engineering request and shape its
+ * real result as the operator reply. Returns null when the runtime itself
+ * could not be reached (threw) so each caller decides its own fallback —
+ * the execution branch keeps its legacy delegation fallback, while the
+ * Mason-addressed route must NOT fall back to free-form chat (see
+ * isMasonAddressedEngineeringRequest).
+ */
+async function routeMasonEngineering(args: {
+  userId: string;
+  companyId: string;
+  text: string;
+  title: string;
+}): Promise<OperatorResult | null> {
+  try {
+    const founderVerified = await currentUserIsAdmin();
+    const mason = await handleMasonEngineeringMessage({
+      userId: args.userId,
+      companyId: args.companyId,
+      message: args.text,
+      founderApproved: false,
+      requesterAuthorization: {
+        role: founderVerified ? "admin" : "system",
+        verified: founderVerified,
+        source: "server_session",
+      },
+    });
+    return {
+      intent: "execution_request",
+      reply: ["Routed to Mason through the Unified Autonomy Policy Engine.", mason.summary]
+        .filter(Boolean)
+        .join("\n\n"),
+      actionTaken: { type: "work_delegated", label: args.title },
+    };
+  } catch (e) {
+    console.error("[operator-actions] Mason engineering routing failed", e);
+    return null;
+  }
 }
 
 async function getOrCreateOperatorConversation(supabase: Awaited<ReturnType<typeof createClient>>, userId: string) {
@@ -311,6 +372,52 @@ if (
     },
   );
 }
+  // Mason-addressed engineering requests route to Mason's governed runtime
+  // BEFORE intent classification, unconditionally (see
+  // isMasonAddressedEngineeringRequest for the Dec 29 incident this fixes).
+  // If the runtime cannot be reached, the reply says so plainly and nothing
+  // is claimed — these requests never fall through to free-form chat.
+  if (isMasonAddressedEngineeringRequest(text)) {
+    const { data: company } = await supabase
+      .from("companies")
+      .select("id")
+      .eq("user_id", user.id)
+      .limit(1)
+      .maybeSingle();
+
+    if (!company?.id) {
+      const clarify = await harmonyClarifyExecution({
+        userId: user.id,
+        companyId: null,
+        objective: text,
+      });
+      return persistOperatorReply(
+        supabase,
+        user.id,
+        conversationId,
+        clarify ?? {
+          intent: "general",
+          reply: "Harmony needs a company before she can delegate business work.",
+        },
+      );
+    }
+
+    const routed = await routeMasonEngineering({
+      userId: user.id,
+      companyId: company.id,
+      text,
+      title: text,
+    });
+    if (routed) {
+      return persistOperatorReply(supabase, user.id, conversationId, routed);
+    }
+    return persistOperatorReply(supabase, user.id, conversationId, {
+      intent: "execution_request",
+      reply:
+        "I routed this to Mason, but Mason's governed runtime could not be reached, so nothing was executed. No branch, commit, or pull request was created. Please try again in a moment.",
+    });
+  }
+
   const { intent, title } = detectIntent(text);
   if (intent === "execution_request") {
   const formData = new FormData();
@@ -351,32 +458,20 @@ if (
   // approval_payload for high-risk work and resumes through the execution spine.
   // Falls back to legacy delegation on any error so the operator never regresses.
   if (masonOwnsEngineeringTask(text)) {
-    try {
-      const founderVerified = await currentUserIsAdmin();
-      const mason = await handleMasonEngineeringMessage({
-        userId: user.id,
-        companyId: company.id,
-        message: text,
-        founderApproved: false,
-        requesterAuthorization: {
-          role: founderVerified ? "admin" : "system",
-          verified: founderVerified,
-          source: "server_session",
-        },
-      });
-      return persistOperatorReply(supabase, user.id, conversationId, {
-        intent: "execution_request",
-        reply: ["Routed to Mason through the Unified Autonomy Policy Engine.", mason.summary]
-          .filter(Boolean)
-          .join("\n\n"),
-        actionTaken: { type: "work_delegated", label: title ?? text },
-      });
-    } catch (e) {
-      console.error(
-        "[operator-actions] engineering spine routing failed; falling back to legacy delegation",
-        e,
-      );
+    const routed = await routeMasonEngineering({
+      userId: user.id,
+      companyId: company.id,
+      text,
+      title: title ?? text,
+    });
+    if (routed) {
+      return persistOperatorReply(supabase, user.id, conversationId, routed);
     }
+    // Runtime unreachable: fall back to legacy delegation so the operator
+    // never regresses (unchanged historical behavior for this branch).
+    console.error(
+      "[operator-actions] engineering spine routing failed; falling back to legacy delegation",
+    );
   }
 
   let orchestrationSummary = "";
@@ -694,6 +789,10 @@ export async function isStreamableHarmonyTurn(input: string): Promise<boolean> {
     return false;
   }
   if (isReflectionRequest(text)) return false;
+  // Mason-addressed engineering requests belong to Mason's governed runtime
+  // (runOperator routes them before intent classification); they must never
+  // stream as free-form chat, where the model can only narrate execution.
+  if (isMasonAddressedEngineeringRequest(text)) return false;
   return detectIntent(text).intent === "general";
 }
 

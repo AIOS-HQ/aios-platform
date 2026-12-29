@@ -221,16 +221,22 @@ async function executeOperation(operation: MasonLiveConnectorOperation, adapters
     }
 
     if (!hasRuntimeEvidence(operation, output)) {
-      return { operation, status: "failed", summary: `Mason runtime did not receive execution evidence for ${operation.kind}.`, output, error: "Missing verifiable runtime evidence from connector adapter." };
+      return { operation, status: "failed", summary: `Mason runtime did not receive execution evidence for ${operation.kind}: the connector adapter returned no verifiable result (no URL, number, or SHA).`, output, error: "Missing verifiable runtime evidence from connector adapter." };
     }
 
     return { operation, status: "completed", summary: operation.summary, output };
   } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : "Unknown runtime execution error.";
     return {
       operation,
       status: "failed",
-      summary: `Mason runtime failed while executing ${operation.kind}.`,
-      error: error instanceof Error ? error.message : "Unknown runtime execution error.",
+      // The exact adapter error (e.g. the GitHub API's own message and
+      // status) belongs IN the summary: this string is what reaches the
+      // Founder-facing surfaces, and a bare "failed while executing …"
+      // hid the real cause of the historical github_open_pull_request
+      // failures (the specific error only survived in ledger metadata).
+      summary: `Mason runtime failed while executing ${operation.kind}: ${errorMessage}`,
+      error: errorMessage,
     };
   }
 }

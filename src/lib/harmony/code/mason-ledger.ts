@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 
 export type MasonExecutionLedgerEventType =
   | "intake_received"
@@ -146,7 +146,7 @@ export function createMasonExecutionId(input: {
 export async function appendMasonLedgerEvent(
   input: AppendMasonLedgerEventInput,
 ): Promise<MasonExecutionLedgerEvent | null> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("mason_execution_events")
     .insert({
@@ -194,7 +194,7 @@ export async function listMasonExecutionTimeline(input: {
   companyId: string;
   executionId: string;
 }): Promise<MasonExecutionLedgerEvent[]> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("mason_execution_events")
     .select("*")
@@ -215,7 +215,7 @@ export async function getMasonLatestExecutionState(input: {
   companyId: string;
   executionId: string;
 }): Promise<MasonExecutionLedgerEvent | null> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("mason_execution_events")
     .select("*")
@@ -238,7 +238,7 @@ export async function listMasonCompanyHistory(input: {
   companyId: string;
   limit?: number;
 }): Promise<MasonExecutionLedgerEvent[]> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("mason_execution_events")
     .select("*")

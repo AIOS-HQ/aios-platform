@@ -420,7 +420,17 @@ async function dispatchToWorkerRuntime(message: AgentMessage, event: EventDelive
         companyId: message.company_id,
         message: `${message.subject}\n\n${message.body ?? ""}`.trim(),
         requesterAuthorization: {
-          role: "system",
+          // This branch only ever runs for Founder-actor events: the
+          // envelope gate above (isFounderOnlyAgent(target) &&
+          // event.actor.type !== "founder" → blocked) returns before the
+          // single dispatchToWorkerRuntime call site whenever the actor is
+          // not the Founder, and Mason is founder-only. Reflect that
+          // verified actor — with role "system" Mason's own gate resolved
+          // the requester to "subscriber" and denied access outright.
+          // source stays "trusted_runtime" (not "approved_payload") and no
+          // founderApproved flag is passed, so the default approval pause
+          // still applies before any mutation.
+          role: "founder",
           verified: true,
           source: "trusted_runtime",
         },

@@ -68,7 +68,29 @@ function apiError(
       ? String((json as { message?: unknown }).message)
       : fallback;
 
-  return { ok: false, error: `${message}:${status}` };
+  // GitHub puts the actionable reason for a 422 in the `errors[]` array
+  // (e.g. "A pull request already exists for …", "No commits between …")
+  // while `message` stays the generic "Validation Failed". Dropping it made
+  // real failures undiagnosable downstream — Mason's runtime surfaced only
+  // "Validation Failed:422" and the actual cause was lost. Always carry the
+  // per-error detail in the error string.
+  let detail = "";
+  if (json && typeof json === "object" && "errors" in json) {
+    const errors = (json as { errors?: unknown }).errors;
+    if (Array.isArray(errors)) {
+      const parts = errors
+        .map((entry) => {
+          if (entry && typeof entry === "object" && "message" in entry) {
+            return String((entry as { message?: unknown }).message);
+          }
+          return typeof entry === "string" ? entry : "";
+        })
+        .filter(Boolean);
+      if (parts.length) detail = ` [${parts.join("; ")}]`;
+    }
+  }
+
+  return { ok: false, error: `${message}${detail}:${status}` };
 }
 
 async function getDefaultBranch(userId: string, repo: string): Promise<string | null> {
@@ -198,6 +220,40 @@ export async function runGithubWrite(
           maintainer_can_modify: true,
         }),
       });
+
+      if (!res.ok && res.status === 422) {
+        // GitHub 422s a duplicate PR ("A pull request already exists for
+        // …") — the desired end state already exists, so adopt it instead
+        // of failing. create_branch already tolerates its own 422 this
+        // way; open_pull_request did not, which made every retried Mason
+        // run fail at the PR step even though the PR was already open.
+        // Any other 422 (e.g. "No commits between base and head") falls
+        // through to the detailed apiError below.
+        const owner = sanitizeRepo(repo).split("/")[0] ?? "";
+        const existing = await gh(
+          userId,
+          `/repos/${repoEnc}/pulls?state=open&head=${encodeURIComponent(`${owner}:${head}`)}&base=${encodeURIComponent(base)}`,
+        );
+        if (existing.ok && Array.isArray(existing.json) && existing.json.length > 0) {
+          const pr = existing.json[0] as {
+            number?: number;
+            html_url?: string;
+            title?: string;
+          };
+          if (typeof pr.number === "number") {
+            return {
+              ok: true,
+              data: {
+                number: pr.number,
+                url: pr.html_url,
+                title: pr.title,
+                alreadyExists: true,
+              },
+            };
+          }
+        }
+        return apiError(res.status, res.json, "open_pull_request_failed");
+      }
 
       if (!res.ok) {
         return apiError(res.status, res.json, "open_pull_request_failed");
