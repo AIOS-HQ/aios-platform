@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import { encryptToken } from "@/lib/crypto/tokens";
 
 /**
@@ -28,11 +29,15 @@ const DISPLAY_COLUMNS =
 
 export async function getConnections(userId: string): Promise<IntegrationConnection[]> {
   if (!userId) return [];
-  // Reads are owner-scoped through the RLS client — never the service-role
-  // admin client, which bypasses RLS and would rely solely on the app-level
-  // user_id filter (defense-in-depth against an empty/forged id). Writes still
-  // use the admin client (see upsertConnection / removeConnection).
-  const supabase = await createClient();
+  // Reads are owner-scoped and never select token columns. The client is
+  // resolved through the workforce resolver: in the web app that is the same
+  // RLS-scoped server client as before; in the standalone Event Mesh worker
+  // (no request scope, so the cookie client cannot be built) it is the
+  // service-role admin client — safe here because the query always carries
+  // the explicit server-side user_id filter below and token columns are
+  // excluded. Writes use the admin client (see upsertConnection /
+  // removeConnection).
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("integration_connections")
     .select(DISPLAY_COLUMNS)

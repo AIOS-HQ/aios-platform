@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import {
   appendSkillContext,
   consultCompanySkills,
@@ -73,7 +74,7 @@ export async function listWorkItems(
   opts?: { companyId?: string | null; agent?: string; status?: WorkStatus; limit?: number },
 ): Promise<WorkItem[]> {
   if (!userId) return [];
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   let q = supabase.from("agent_work_queue").select("*").eq("user_id", userId);
   if (opts?.companyId) q = q.eq("company_id", opts.companyId);
   if (opts?.agent) q = q.eq("agent", opts.agent);
@@ -133,7 +134,7 @@ export async function createWorkItem(params: {
   const organization = await buildOrganizationalIntelligence(params.userId, params.companyId, {
     limit: 300,
   });
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const plannedDetail = appendOrganizationalContext(
     appendSkillContext(params.detail, consultation),
     organization,

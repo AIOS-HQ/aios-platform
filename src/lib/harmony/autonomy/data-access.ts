@@ -241,7 +241,7 @@ export async function listPendingApprovals(
   userId: string,
   companyId: string | null,
 ): Promise<ApprovalPayload[]> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
 
   const { data, error } = await supabase
     .from("approval_payloads")

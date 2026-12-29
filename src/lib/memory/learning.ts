@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 import {
   listMemories,
   recordMemory,
@@ -26,7 +27,7 @@ export interface LearningSettings {
 const DEFAULT_SETTINGS: LearningSettings = { enabled: true, requireApproval: false };
 
 export async function getLearningSettings(userId: string): Promise<LearningSettings> {
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("learning_settings")
     .select("enabled,require_approval")

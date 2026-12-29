@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
+import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
 
 /**
  * Bounded Autonomy engine (server-only). Pure decision logic + state loaders +
@@ -107,7 +108,7 @@ export interface AutonomyState {
 
 export async function getAutonomyState(userId: string): Promise<AutonomyState> {
   if (!userId) return { global: DEFAULT_GLOBAL, agents: {}, categories: {} };
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const [g, s, c] = await Promise.all([
     supabase.from("agent_autonomy_global").select("*").eq("user_id", userId).maybeSingle(),
     supabase.from("agent_autonomy_settings").select("*").eq("user_id", userId),
@@ -225,7 +226,7 @@ export interface AutonomyAuditRow {
 
 export async function listAutonomyAudit(userId: string, limit = 100): Promise<AutonomyAuditRow[]> {
   if (!userId) return [];
-  const supabase = await createClient();
+  const supabase = await createWorkforceClient();
   const { data, error } = await supabase
     .from("agent_autonomy_audit")
     .select("id, agent, action, category, risk_level, decision, detail, created_at")

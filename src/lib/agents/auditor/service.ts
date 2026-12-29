@@ -216,7 +216,7 @@ export async function runAudit(userId: string, companyId?: string | null): Promi
   // Approval Center backlog — UNION of the legacy `approvals` table (comms/A2A/
   // manual) and the `approval_payloads` spine (work/Mason/connectors) during the
   // autonomy-spine migration, so the backlog reflects every pending approval.
-  const legacyPending = await listApprovals({ status: "pending" });
+  const legacyPending = await listApprovals({ status: "pending", companyId: companyId ?? undefined });
   const spinePending = await getPendingApprovalQueue(userId, companyId ?? (await resolvePrimaryCompanyId()));
   const pendingApprovalCount = legacyPending.length + spinePending.length;
   const highRiskApprovals =
@@ -232,7 +232,7 @@ export async function runAudit(userId: string, companyId?: string | null): Promi
         : `${pendingApprovalCount} approval(s) awaiting the owner.`,
   });
 
-  const conversations = await listConversations();
+  const conversations = await listConversations({ userId });
   const pendingConversations = conversations.filter((c) => c.status === "pending").length;
   findings.push({
     domain: "workflow",
