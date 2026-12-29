@@ -84,7 +84,7 @@ async function loadAgentActions(
   return data as { tool: string; status: string }[];
 }
 
-export async function runAudit(userId: string): Promise<AuditReport> {
+export async function runAudit(userId: string, companyId?: string | null): Promise<AuditReport> {
   const findings: AuditFinding[] = [];
 
   // Approval + agent-action + governance audits.
@@ -217,7 +217,7 @@ export async function runAudit(userId: string): Promise<AuditReport> {
   // manual) and the `approval_payloads` spine (work/Mason/connectors) during the
   // autonomy-spine migration, so the backlog reflects every pending approval.
   const legacyPending = await listApprovals({ status: "pending" });
-  const spinePending = await getPendingApprovalQueue(userId, await resolvePrimaryCompanyId());
+  const spinePending = await getPendingApprovalQueue(userId, companyId ?? (await resolvePrimaryCompanyId()));
   const pendingApprovalCount = legacyPending.length + spinePending.length;
   const highRiskApprovals =
     legacyPending.filter((a) => a.risk === "high").length +
@@ -301,11 +301,15 @@ export async function countHighRiskPending(userId: string): Promise<number> {
  */
 export async function runGovernanceSweep(
   userId: string,
+  companyIdOverride?: string | null,
 ): Promise<{ ok: boolean; remediations: number }> {
-  const companyId = await resolvePrimaryCompanyId();
+  // Worker callers pass the dispatch's own company scope: the worker process
+  // has no request session, so resolvePrimaryCompanyId() (session-scoped)
+  // returns null there and the sweep would falsely report "no company scope".
+  const companyId = companyIdOverride ?? (await resolvePrimaryCompanyId());
   if (!companyId) return { ok: false, remediations: 0 };
 
-  const report = await runAudit(userId);
+  const report = await runAudit(userId, companyId);
 
   // 1) Record the posture to Julius (cross-agent awareness).
   await juliusRemember({

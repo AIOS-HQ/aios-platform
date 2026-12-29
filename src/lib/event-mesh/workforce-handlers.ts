@@ -218,7 +218,7 @@ function failedOutcome(prefix: string, error: unknown, event: EventDelivery["eve
 async function dispatchAuditor(message: AgentMessage, event: EventDelivery["event"], executionId: string): Promise<DispatchOutcome> {
   try {
     const { runGovernanceSweep, runAudit } = await import("@/lib/agents/auditor/service");
-    const sweep = await runGovernanceSweep(message.user_id);
+    const sweep = await runGovernanceSweep(message.user_id, message.company_id);
     if (!sweep.ok) {
       return {
         kind: "blocked",
@@ -226,7 +226,7 @@ async function dispatchAuditor(message: AgentMessage, event: EventDelivery["even
         policyOutcome: "denied",
       };
     }
-    const report = await runAudit(message.user_id);
+    const report = await runAudit(message.user_id, message.company_id);
     return {
       kind: "completed",
       summary: `auditor_sweep:posture=${report.posture}:score=${report.score}:remediations=${sweep.remediations}:${report.summary} | ${traceTail(event, executionId)}`,
