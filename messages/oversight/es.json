@@ -96,6 +96,26 @@
       "runEvidenceIncomplete": "Evidencia incompleta",
       "runRunning": "En curso"
     },
+    "masonDigest": {
+      "title": "Mason — resumen diario",
+      "window": "Últimas {hours} horas",
+      "killSwitch": "Apagado de emergencia activo",
+      "lockdown": "Bloqueo total activo",
+      "completed": "Correcciones completadas",
+      "inFlight": "En curso",
+      "waiting": "Esperando por ti",
+      "escalations": "Escalaciones",
+      "proactive": "Proactivo",
+      "queuedIssues": "{count} problemas en cola",
+      "parkedFingerprints": "{count} huellas aparcadas",
+      "empty": "Nada por aquí.",
+      "evidenceIncomplete": "Evidencia incompleta",
+      "viewPullRequest": "PR #{number}",
+      "mergeGate": "En la puerta de fusión",
+      "approvalPending": "Aprobación pendiente",
+      "validationAttempts": "Correcciones de validación {used}/{total}",
+      "ciAttempts": "Remediaciones de CI {used}/{total}"
+    },
     "actor": {
       "founder": "Tú",
       "agent": "Especialista",

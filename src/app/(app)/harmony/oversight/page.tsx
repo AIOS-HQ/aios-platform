@@ -11,6 +11,7 @@ import {
   Hammer,
   ListTodo,
   MessageSquare,
+  Newspaper,
   Plane,
   ShieldCheck,
   Users,
@@ -354,6 +355,179 @@ export default async function OversightPage() {
                 ))}
               </ul>
             )}
+          </CardContent>
+        </Card>
+
+        {/* Mason daily digest (Round 20): the last 24 h plus the current
+            open state, computed from the ledger and approval records —
+            completed fixes with evidence links, in-flight runs, the
+            Founder's waiting list, and escalations with the exact error
+            text. The proactive section stays empty until Round 19. */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Newspaper className="size-4 text-primary" aria-hidden="true" />
+              {t("masonDigest.title")}
+            </CardTitle>
+            <CardDescription>
+              {t("masonDigest.window", { hours: s.masonDigest.window.hours })}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {(s.masonDigest.autonomy.killSwitch || s.masonDigest.autonomy.lockdown) && (
+              <div className="flex flex-wrap gap-2">
+                {s.masonDigest.autonomy.killSwitch && (
+                  <Badge variant="destructive">{t("masonDigest.killSwitch")}</Badge>
+                )}
+                {s.masonDigest.autonomy.lockdown && (
+                  <Badge variant="destructive">{t("masonDigest.lockdown")}</Badge>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <p className="text-sm font-medium">
+                {t("masonDigest.completed")} · {s.masonDigest.counts.completed}
+              </p>
+              {s.masonDigest.completed.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("masonDigest.empty")}</p>
+              ) : (
+                <ul className="space-y-1 text-sm text-muted-foreground">
+                  {s.masonDigest.completed.map((fix) => (
+                    <li key={fix.executionId} className="flex items-center justify-between gap-2">
+                      <span className="truncate font-mono text-xs">{fix.executionId}</span>
+                      <span className="flex items-center gap-2">
+                        {fix.evidence.pullRequestUrl && fix.evidence.pullRequestNumber !== null && (
+                          <a
+                            href={fix.evidence.pullRequestUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-primary underline-offset-2 hover:underline"
+                          >
+                            {t("masonDigest.viewPullRequest", { number: fix.evidence.pullRequestNumber })}
+                          </a>
+                        )}
+                        {!fix.evidenceComplete && (
+                          <Badge variant="destructive">{t("masonDigest.evidenceIncomplete")}</Badge>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-sm font-medium">
+                {t("masonDigest.inFlight")} · {s.masonDigest.counts.inFlight}
+              </p>
+              {s.masonDigest.inFlight.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("masonDigest.empty")}</p>
+              ) : (
+                <ul className="space-y-1 text-sm text-muted-foreground">
+                  {s.masonDigest.inFlight.map((run) => (
+                    <li key={run.executionId} className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-xs">{run.executionId}</span>
+                        <span>{run.currentState}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 text-xs">
+                        <span>
+                          {t("masonDigest.validationAttempts", {
+                            used: run.validationAttemptsUsed,
+                            total: run.validationAttemptsUsed + run.validationAttemptsRemaining,
+                          })}
+                        </span>
+                        <span>
+                          {t("masonDigest.ciAttempts", {
+                            used: run.ciAttemptsUsed,
+                            total: run.ciAttemptsUsed + run.ciAttemptsRemaining,
+                          })}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-sm font-medium">
+                {t("masonDigest.waiting")} · {s.masonDigest.counts.waitingOnFounder}
+              </p>
+              {s.masonDigest.waitingOnFounder.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("masonDigest.empty")}</p>
+              ) : (
+                <ul className="space-y-1 text-sm text-muted-foreground">
+                  {s.masonDigest.waitingOnFounder.map((item, index) =>
+                    item.kind === "merge_gate" ? (
+                      <li key={`merge-${item.executionId}`} className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-xs">{item.executionId}</span>
+                        <span className="flex items-center gap-2">
+                          {item.evidence.pullRequestUrl && item.evidence.pullRequestNumber !== null && (
+                            <a
+                              href={item.evidence.pullRequestUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-primary underline-offset-2 hover:underline"
+                            >
+                              {t("masonDigest.viewPullRequest", { number: item.evidence.pullRequestNumber })}
+                            </a>
+                          )}
+                          <Badge variant="warning">{t("masonDigest.mergeGate")}</Badge>
+                        </span>
+                      </li>
+                    ) : (
+                      <li key={`approval-${item.approvalId ?? index}`} className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-xs">
+                          {item.executionId ?? item.approvalId ?? ""}
+                        </span>
+                        <Badge variant="warning">
+                          {t("masonDigest.approvalPending")}
+                          {item.action ? `: ${item.action}` : ""}
+                        </Badge>
+                      </li>
+                    ),
+                  )}
+                </ul>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-sm font-medium">
+                {t("masonDigest.escalations")} · {s.masonDigest.counts.escalations}
+              </p>
+              {s.masonDigest.escalations.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("masonDigest.empty")}</p>
+              ) : (
+                <ul className="space-y-2 text-sm text-muted-foreground">
+                  {s.masonDigest.escalations.map((escalation) => (
+                    <li key={escalation.executionId} className="space-y-0.5">
+                      <span className="block truncate font-mono text-xs">{escalation.executionId}</span>
+                      <span className="block break-words">{escalation.errorText}</span>
+                      {escalation.fingerprint && (
+                        <span className="block font-mono text-xs">{escalation.fingerprint}</span>
+                      )}
+                      {escalation.notAttempted && (
+                        <span className="block text-xs">{escalation.notAttempted}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-sm font-medium">{t("masonDigest.proactive")}</p>
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="outline">
+                  {t("masonDigest.queuedIssues", { count: s.masonDigest.counts.queuedIssues })}
+                </Badge>
+                <Badge variant="outline">
+                  {t("masonDigest.parkedFingerprints", { count: s.masonDigest.counts.parkedFingerprints })}
+                </Badge>
+              </div>
+            </div>
           </CardContent>
         </Card>
 

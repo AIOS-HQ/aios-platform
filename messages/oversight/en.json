@@ -96,6 +96,26 @@
       "runEvidenceIncomplete": "Evidence incomplete",
       "runRunning": "Running"
     },
+    "masonDigest": {
+      "title": "Mason — daily digest",
+      "window": "Last {hours} hours",
+      "killSwitch": "Kill switch engaged",
+      "lockdown": "Lockdown active",
+      "completed": "Completed fixes",
+      "inFlight": "In flight",
+      "waiting": "Waiting on you",
+      "escalations": "Escalations",
+      "proactive": "Proactive",
+      "queuedIssues": "{count} issues queued",
+      "parkedFingerprints": "{count} fingerprints parked",
+      "empty": "Nothing here.",
+      "evidenceIncomplete": "Evidence incomplete",
+      "viewPullRequest": "PR #{number}",
+      "mergeGate": "At the merge gate",
+      "approvalPending": "Approval pending",
+      "validationAttempts": "Validation corrections {used}/{total}",
+      "ciAttempts": "CI remediations {used}/{total}"
+    },
     "actor": {
       "founder": "You",
       "agent": "Specialist",

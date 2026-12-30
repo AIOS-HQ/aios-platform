@@ -10,11 +10,19 @@ import { listAllAgents } from "@/lib/data/os/agents";
 import { listActivity } from "@/lib/data/os/activity";
 import { getAutonomyState, type AutonomyMode } from "@/lib/workforce/autonomy";
 import { buildHarmonyReflection, type HarmonyReflection } from "@/lib/harmony/reflection";
-import { listMasonCompanyHistory } from "@/lib/harmony/code/mason-ledger";
+import {
+  listMasonCompanyHistory,
+  type MasonExecutionLedgerEvent,
+} from "@/lib/harmony/code/mason-ledger";
 import {
   summarizeMasonLedgerRuns,
   type MasonLedgerRunSummary,
 } from "@/lib/harmony/code/mason-ledger-completeness";
+import {
+  assembleMasonDigest,
+  emptyMasonDigest,
+} from "@/lib/harmony/autonomy/mason-digest-data";
+import type { MasonDigest } from "@/lib/harmony/autonomy/mason-digest";
 import type { ChannelKind } from "@/types/database";
 
 /**
@@ -66,6 +74,8 @@ export interface OversightSnapshot {
   workforce: { total: number; active: number; paused: number };
   /** Mason autonomous runs, derived from the execution ledger (Round 18). */
   mason: MasonLedgerRunSummary;
+  /** Mason daily digest (Round 20): the same ledger, windowed and bucketed. */
+  masonDigest: MasonDigest;
   automations: { mode: AutonomyMode; killSwitch: boolean; lockdown: boolean; active: boolean };
   escalations: OversightEscalation[];
   recentActions: OversightAction[];
@@ -182,11 +192,26 @@ export async function getOversightSnapshot(
     evidenceIncomplete: 0,
     runs: [],
   };
+  let masonEvents: MasonExecutionLedgerEvent[] = [];
   if (companyId) {
     try {
-      mason = summarizeMasonLedgerRuns(await listMasonCompanyHistory({ userId, companyId }));
+      masonEvents = await listMasonCompanyHistory({ userId, companyId });
+      mason = summarizeMasonLedgerRuns(masonEvents);
     } catch {
       // Keep the empty section: no counts are claimed without records.
+    }
+  }
+
+  // Mason daily digest (Round 20, design §3.4): the last 24 h plus the
+  // current open state, computed from the same ledger rows, the pending
+  // approval payloads and the live autonomy state. A failed assembly
+  // degrades to the honest empty digest — never a fabricated summary.
+  let masonDigest: MasonDigest = emptyMasonDigest();
+  if (companyId) {
+    try {
+      masonDigest = await assembleMasonDigest({ userId, companyId, events: masonEvents });
+    } catch {
+      // Keep the empty digest.
     }
   }
 
@@ -207,6 +232,7 @@ export async function getOversightSnapshot(
     work: { inProgress: inProgress.length, pending: pendingWork, blocked: blocked.length, delegations },
     workforce: { total: agents.length, active: activeAgents, paused: pausedAgents },
     mason,
+    masonDigest,
     automations: {
       mode: autonomy.global.mode,
       killSwitch: autonomy.global.kill_switch,
