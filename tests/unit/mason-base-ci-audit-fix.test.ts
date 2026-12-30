@@ -161,7 +161,7 @@ beforeEach(() => {
 
 describe("fix 1: deterministic objective parser", () => {
   it("extracts the base named by from/against/base-branch phrasing", async () => {
-    const { parseBaseBranchFromObjective } = await import("@/lib/workforce/mason-action");
+    const { parseBaseBranchFromObjective } = await import("@/lib/workforce/mason-authorship");
     expect(
       parseBaseBranchFromObjective(
         "Create a new branch named mason/x from beta-integration. On that branch, create one file and open a pull request against beta-integration. Do not merge anything.",
@@ -173,7 +173,7 @@ describe("fix 1: deterministic objective parser", () => {
   });
 
   it("returns null when no base is named, when names conflict, or when the candidate is not a branch reference", async () => {
-    const { parseBaseBranchFromObjective } = await import("@/lib/workforce/mason-action");
+    const { parseBaseBranchFromObjective } = await import("@/lib/workforce/mason-authorship");
     expect(parseBaseBranchFromObjective("Fix the login bug and open a pull request")).toBeNull();
     expect(parseBaseBranchFromObjective("Create from beta-integration but target against main")).toBeNull();
     expect(parseBaseBranchFromObjective("Create the branch from ../outside")).toBeNull();

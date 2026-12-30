@@ -81,7 +81,7 @@ const BRANCH_REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
  * nothing else. Anything outside the charset, path-traversal shapes, or
  * ref-format violations is rejected so free text can never manufacture a
  * base the caller did not name. Shared with the deterministic objective
- * parser in mason-action.ts so both channels apply the same bar.
+ * parser below so both channels apply the same bar.
  */
 export function isValidMasonBranchReference(value: string): boolean {
   return (
@@ -94,6 +94,43 @@ export function isValidMasonBranchReference(value: string): boolean {
     !value.endsWith(".") &&
     !value.endsWith(".lock")
   );
+}
+
+const BASE_BRANCH_REFERENCE_PATTERNS: readonly RegExp[] = [
+  /\bbase\s+branch\s+([A-Za-z0-9][A-Za-z0-9._/-]*)/i,
+  /\bfrom\s+([A-Za-z0-9][A-Za-z0-9._/-]*)/i,
+  /\bagainst\s+([A-Za-z0-9][A-Za-z0-9._/-]*)/i,
+  /\binto\s+([A-Za-z0-9][A-Za-z0-9._/-]*)/i,
+];
+
+/**
+ * Deterministic backstop for the base branch: extract an explicitly named
+ * base from the objective's own words ("create … from beta-integration",
+ * "open a pull request against beta-integration", "base branch develop").
+ * Conservative by construction — the candidate must survive the same
+ * branch-reference validation the authorship channel applies, sentence
+ * punctuation is stripped, and two different named bases are ambiguity,
+ * which resolves to null (the repository default), never to a guess. This
+ * runs only when neither the caller nor authorship supplied a base; the
+ * Dec 29 live run proved the need: the branch NAME was extracted from the
+ * work order's sentence while its BASE was dropped, and a hardcoded
+ * fallback silently replaced it.
+ *
+ * This helper lives here, not in mason-action.ts: that module is a
+ * Next.js Server Actions module ("use server"), where every export must
+ * be an async function, so a synchronous export breaks the production
+ * build. This module carries no such directive.
+ */
+export function parseBaseBranchFromObjective(objective: string): string | null {
+  const found = new Set<string>();
+  for (const pattern of BASE_BRANCH_REFERENCE_PATTERNS) {
+    const match = pattern.exec(objective);
+    const raw = match?.[1];
+    if (!raw) continue;
+    const candidate = raw.replace(/[.,;:!?]+$/, "");
+    if (candidate && isValidMasonBranchReference(candidate)) found.add(candidate);
+  }
+  return found.size === 1 ? [...found][0]! : null;
 }
 
 /**
