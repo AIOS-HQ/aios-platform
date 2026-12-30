@@ -197,6 +197,47 @@ export function isFounderOnlyAgent(key: string): boolean {
   return FOUNDER_ONLY_AGENT_KEYS.includes(key as AiosAgentKey);
 }
 
+/* ------------------------------------------------------------------ */
+/* Pseudo-agents — dispatch routing targets, NOT workforce personas.   */
+/*                                                                     */
+/* A pseudo-agent exists so the governed dispatch fabric               */
+/* (sendAgentMessage → event mesh → workforce handlers) can address a  */
+/* platform subsystem that is not an agent: it has no chat, no         */
+/* persona, no Julius memory of its own, and no authority. It is       */
+/* deliberately kept OUT of AIOS_WORKFORCE, so it never appears in     */
+/* workforce directories, chat pickers, persona/icon maps, or the      */
+/* workforce certification sweep — those surfaces are for named        */
+/* agents. getAiosAgent() resolves pseudo-agents so send-side          */
+/* validation and mesh routing accept the key; consumers that need     */
+/* the named workforce only should iterate AIOS_WORKFORCE.             */
+/* ------------------------------------------------------------------ */
+
+/** Harmony Endpoint bridge target (Mason + Endpoint repair plan §2.1). */
+export const ENDPOINT_AGENT_KEY = "endpoint";
+
+export const AIOS_PSEUDO_AGENTS: readonly AiosAgent[] = [
+  {
+    // The key is a routing target, not an AiosAgentKey: it is cast here,
+    // in exactly one place, so the descriptor can ride the AiosAgent
+    // shape the dispatch fabric already understands.
+    key: ENDPOINT_AGENT_KEY as AiosAgentKey,
+    name: "Endpoint",
+    role: "Harmony Endpoint dispatch target (pseudo-agent)",
+    purpose:
+      "Route governed diagnostic requests to enrolled computers (Harmony Endpoint). Not a persona: no chat, no memory, no authority of its own.",
+    responsibilities: [
+      "Validate diagnostic requests against the endpoint operation catalog",
+      "Materialize endpoint jobs for tenant-owned devices",
+      "Refuse remediation requests (Phase B builds the approval lifecycle)",
+    ],
+    julius: "read",
+  },
+];
+
+export function isPseudoAgentKey(key: string): boolean {
+  return AIOS_PSEUDO_AGENTS.some((a) => a.key === key);
+}
+
 /**
  * Harmony is the AI Chief of Staff — the customer-facing coordinator, NOT a peer
  * specialist. These helpers let the UI present the hierarchy (Harmony above the
@@ -234,7 +275,10 @@ export const JULIUS = {
 } as const;
 
 export function getAiosAgent(key: string): AiosAgent | undefined {
-  return AIOS_WORKFORCE.find((a) => a.key === key);
+  return (
+    AIOS_WORKFORCE.find((a) => a.key === key) ??
+    AIOS_PSEUDO_AGENTS.find((a) => a.key === key)
+  );
 }
 
 export function isAiosAgentName(name: string): boolean {

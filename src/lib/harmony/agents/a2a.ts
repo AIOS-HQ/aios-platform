@@ -323,6 +323,16 @@ export async function sendAgentMessage(params: {
   parentId?: string | null;
   /** Attach shared Julius context at send time (default true). */
   attachJuliusContext?: boolean;
+  /**
+   * Caller-supplied structured context keys — the typed payload channel
+   * for dispatches whose handler reads structured fields from message
+   * context (the Catalyst connector-mapping pattern; the endpoint
+   * pseudo-agent's { deviceId, operation, params, kind } rides here).
+   * Platform-attached context (Julius, skills, organization, adaptive
+   * plan) is merged OVER these keys, so a caller can never spoof or
+   * shadow platform context.
+   */
+  context?: Record<string, unknown>;
 }): Promise<AgentMessage | null> {
   const subject = params.subject.trim();
   if (!subject) return null;
@@ -400,6 +410,11 @@ export async function sendAgentMessage(params: {
       })),
       approvalCheckpoints: adaptivePlan.approvalCheckpoints,
     };
+  }
+  if (params.context) {
+    // Caller payload keys go UNDER the platform-attached context:
+    // platform keys win any collision.
+    context = { ...params.context, ...context };
   }
   const finalBody = adaptivePlan ? appendAdaptivePlan(plannedBody, adaptivePlan) : plannedBody;
 

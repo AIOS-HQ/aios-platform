@@ -71,6 +71,30 @@ export interface ResumeDeps {
     workItemId: string,
   ) => Promise<"completed" | "awaiting_approval" | "blocked">;
   /**
+   * Endpoint remediation dispatch (repair plan §2.2): an approved
+   * endpoint payload materializes its endpoint_jobs row through the
+   * endpoint service layer. Returns a connector-shaped run result —
+   * ok:true means the job was materialized (queued); the fix itself
+   * executes asynchronously when the device polls.
+   */
+  runEndpointRemediation: (
+    userId: string,
+    companyId: string | null,
+    approval: ApprovalPayload,
+  ) => Promise<{ ok: boolean; status: string; message: string; data?: Record<string, unknown> }>;
+  /**
+   * Endpoint rejection memory (repair plan §2.2 step 4): when a payload
+   * carrying the endpoint marker is rejected, record the rejection in
+   * the endpoint lane so the same fix is not re-proposed blindly.
+   * Best-effort by contract — a memory failure never breaks a rejection.
+   */
+  recordEndpointRejection: (
+    userId: string,
+    approval: ApprovalPayload,
+    reason: string,
+    companyId: string | null,
+  ) => Promise<void>;
+  /**
    * Kill-switch gate for the Mason dispatch branch (Round 16): an
    * approval granted before the workforce kill switch was thrown must
    * not execute after it. Defaults to the shared workforce assertion.
@@ -150,6 +174,67 @@ function defaultDeps(): ResumeDeps {
       if (!data) return "blocked";
       const { executeWorkItem } = await import("@/lib/harmony/os/execution");
       return executeWorkItem(supabase, userId, data as WorkItem, { force: true });
+    },
+    runEndpointRemediation: async (userId, companyId, approval) => {
+      const { endpointRemediationMarker, materializeApprovedRemediation } =
+        await import("@/lib/endpoint/remediation");
+      const { SupabaseEndpointStore } = await import("@/lib/endpoint/store-supabase");
+      const marker = endpointRemediationMarker(
+        (approval.original_params ?? {}) as Record<string, unknown>,
+      );
+      if (!marker) {
+        return {
+          ok: false,
+          status: "blocked",
+          message: "Endpoint resume blocked: payload carries no endpoint remediation marker.",
+        };
+      }
+      const store = new SupabaseEndpointStore();
+      // The job's tenant is copied from the device (the enrollment
+      // authority), never asserted by the caller: when the resume call
+      // carries no company, fall back to the device's own tenant.
+      // createJob still enforces user + company ownership against the
+      // device row, so this fallback cannot widen scope.
+      const device = await store.getDevice(marker.deviceId);
+      const effectiveCompanyId = companyId ?? device?.companyId ?? "";
+      const result = await materializeApprovedRemediation(store, {
+        userId,
+        companyId: effectiveCompanyId,
+        approvalId: approval.approval_id,
+        marker,
+      });
+      if (!result.ok) {
+        return { ok: false, status: result.status, message: result.message };
+      }
+      return {
+        ok: true,
+        status: "completed",
+        message: `Endpoint remediation materialized as job ${result.job.id} (queued); the fix executes when the device polls.`,
+        data: {
+          endpointJobId: result.job.id,
+          endpointOperation: result.job.operation,
+          endpointDeviceId: result.job.deviceId,
+          jobStatus: result.job.status,
+        },
+      };
+    },
+    recordEndpointRejection: async (userId, approval, reason, companyId) => {
+      const { endpointRemediationMarker, recordEndpointFixRejection } =
+        await import("@/lib/endpoint/remediation");
+      const marker = endpointRemediationMarker(
+        (approval.original_params ?? {}) as Record<string, unknown>,
+      );
+      if (!marker) return;
+      const { SupabaseEndpointStore } = await import("@/lib/endpoint/store-supabase");
+      const store = new SupabaseEndpointStore();
+      const device = await store.getDevice(marker.deviceId);
+      await recordEndpointFixRejection(store, {
+        userId,
+        companyId: companyId ?? device?.companyId ?? "",
+        approvalId: approval.approval_id,
+        reason,
+        marker,
+      });
     },
     now: () => new Date(),
   };
@@ -759,6 +844,41 @@ export async function resumeApprovedExecution(
       };
     }
 
+    // Endpoint remediation dispatch — payload carries the endpoint
+    // marker (repair plan §2.2 step 4): the human approval materializes
+    // the endpoint_jobs row through the endpoint service layer. The
+    // expiry refusal above has already run, so an expired approval
+    // never reaches this branch and materializes nothing.
+    const endpointMarkerRaw = asOptionalObject(params.endpointRemediation);
+    if (
+      endpointMarkerRaw &&
+      typeof endpointMarkerRaw.deviceId === "string" &&
+      typeof endpointMarkerRaw.operation === "string"
+    ) {
+      const run = await d.runEndpointRemediation(userId, companyId, approval);
+      const status: ExecutionResult["status"] = run.ok
+        ? "completed"
+        : run.status === "blocked"
+          ? "blocked"
+          : "failed";
+      const result = await recordResult(
+        d,
+        userId,
+        companyId,
+        approval,
+        identity,
+        status,
+        run.ok ? undefined : { code: run.status, message: run.message, recoverable: true },
+        run.data,
+      );
+      // The endpoint runtime produced a definitive outcome (job
+      // materialized, or a terminal refusal such as a revoked device):
+      // the approval is consumed either way, so this is a dispatch.
+      // A thrown failure inside the runtime lands in the catch below
+      // as resume_exception with dispatched: false — retryable.
+      return { ok: run.ok, dispatched: true, error: run.ok ? undefined : run.message, execution_result: result ?? undefined };
+    }
+
     // Work-item dispatch — payload carries a work item id (generic Harmony work).
     if (typeof params.workItemId === "string") {
       const outcome = await d.runWorkItem(userId, params.workItemId);
@@ -826,9 +946,25 @@ export async function recordRejectedExecution(
 ): Promise<ExecutionResult | null> {
   const d: ResumeDeps = { ...defaultDeps(), ...deps };
   const identity = extractExecutionIdentity((approval.original_params ?? {}) as Record<string, unknown>);
-  return recordResult(d, userId, companyId, approval, identity, "blocked", {
+  const result = await recordResult(d, userId, companyId, approval, identity, "blocked", {
     code: "rejected",
     message: reason || "Founder rejected the action.",
     recoverable: false,
   });
+
+  // Endpoint lane: a rejected fix is remembered in the endpoint
+  // rejection memory (repair plan §2.2 step 4) so it is not re-proposed
+  // blindly. Best-effort — the spine record above is the authoritative
+  // rejection record, and a memory failure must never break a rejection
+  // that has already been recorded.
+  const marker = (approval.original_params ?? {}) as Record<string, unknown>;
+  if (marker.endpointRemediation) {
+    try {
+      await d.recordEndpointRejection(userId, approval, reason, companyId);
+    } catch (err) {
+      console.error("[autonomy/resume] endpoint rejection memory failed", err);
+    }
+  }
+
+  return result;
 }

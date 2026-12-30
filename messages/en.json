@@ -272,6 +272,7 @@
     "oversight": "Oversight",
     "content": "Content",
     "social": "Social",
+    "endpoint": "Endpoint",
     "integrations": "Integrations",
     "auditor": "Auditor",
     "pendingCount": "{count} pending",

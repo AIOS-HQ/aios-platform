@@ -11,7 +11,13 @@ import {
 } from "@/lib/harmony/agents/a2a";
 import { resumeApprovedExecution } from "@/lib/harmony/autonomy/execution-resumption";
 import { certifyWorkforceAgent } from "@/lib/workforce/certification";
-import { getAiosAgent, isFounderOnlyAgent, type AiosAgentKey } from "@/lib/workforce/registry";
+import {
+  ENDPOINT_AGENT_KEY,
+  getAiosAgent,
+  isFounderOnlyAgent,
+  isPseudoAgentKey,
+  type AiosAgentKey,
+} from "@/lib/workforce/registry";
 import { handleMasonEngineeringMessage } from "@/lib/workforce/mason-action";
 import {
   assertMasonExecutionAllowed,
@@ -130,7 +136,13 @@ function traceTail(event: EventDelivery["event"], executionId: string): string {
 function validateRecipient(event: EventDelivery["event"], message: AgentMessage): string | null {
   const eventRecipient = event.targetAgent;
   if (!eventRecipient) return "missing_recipient";
-  if (!SUPPORTED_WORKERS.has(eventRecipient as AiosAgentKey)) return "unknown_recipient";
+  // Named workers plus registered pseudo-agent routing targets (endpoint).
+  if (
+    !SUPPORTED_WORKERS.has(eventRecipient as AiosAgentKey) &&
+    !isPseudoAgentKey(eventRecipient)
+  ) {
+    return "unknown_recipient";
+  }
   if (eventRecipient !== message.to_agent) return "wrong_recipient";
   return null;
 }
@@ -431,6 +443,23 @@ async function dispatchAegis(message: AgentMessage, event: EventDelivery["event"
 }
 
 async function dispatchToWorkerRuntime(message: AgentMessage, event: EventDelivery["event"], executionId: string): Promise<DispatchOutcome> {
+  if (message.to_agent === ENDPOINT_AGENT_KEY) {
+    // Harmony Endpoint bridge (repair plan §2.1): validate the payload
+    // against the endpoint catalog, honor the kill switch, and
+    // materialize a diagnostic job through the endpoint service layer.
+    // Diagnostics only in Phase A — remediation dispatches are blocked
+    // and audited inside the bridge. The endpoint module owns the logic;
+    // it is imported dynamically like the other heavy branches.
+    try {
+      const { handleEndpointDispatch } = await import("@/lib/endpoint/dispatch");
+      const { SupabaseEndpointStore } = await import("@/lib/endpoint/store-supabase");
+      const outcome = await handleEndpointDispatch(new SupabaseEndpointStore(), message);
+      return { ...outcome, summary: `${outcome.summary} | ${traceTail(event, executionId)}` };
+    } catch (error) {
+      return failedOutcome("endpoint_failed", error, event, executionId);
+    }
+  }
+
   if (message.to_agent === "auditor") return dispatchAuditor(message, event, executionId);
   if (message.to_agent === "atlas") return dispatchAtlas(message, event, executionId);
   if (message.to_agent === "pulse") return dispatchPulse(message, event, executionId);
@@ -788,19 +817,32 @@ export async function handleWorkforceTaskCreated(delivery: EventDelivery): Promi
     return;
   }
 
-  const certification = await certifyWorkforceAgent(target, { userId });
-  const hardBlocker = certification.dependencyReadiness.some((dep) => dep.required && dep.blockers.length > 0);
-  if (hardBlocker || certification.status === "blocked" || !hasRegisteredRuntime(target)) {
+  // Pseudo-agent targets (endpoint) have no runtime contract or connector
+  // dependencies for the certification sweep to evaluate — their readiness
+  // gates live in their own module (for endpoint: autonomy kill switch /
+  // lockdown, the closed operation catalog, and tenant scope, all enforced
+  // inside the dispatch branch). Named agents always certify.
+  const certification = isPseudoAgentKey(target.key)
+    ? null
+    : await certifyWorkforceAgent(target, { userId });
+  const hardBlocker =
+    certification?.dependencyReadiness.some(
+      (dep) => dep.required && dep.blockers.length > 0,
+    ) ?? false;
+  if (
+    (certification && (hardBlocker || certification.status === "blocked")) ||
+    !hasRegisteredRuntime(target)
+  ) {
     await respondToTask({
       userId,
       companyId: event.companyId,
       parentId: message.id,
       fromAgent: target.key,
       status: "blocked",
-      outcome: `Event Mesh blocked ${target.name}: ${certification.blockers[0] ?? "runtime is not ready."}`,
+      outcome: `Event Mesh blocked ${target.name}: ${certification?.blockers[0] ?? "runtime is not ready."}`,
     });
     await saveEnvelopeState(userId, messageId, message, "blocked", {
-      reason: certification.blockers[0] ?? "runtime_not_ready",
+      reason: certification?.blockers[0] ?? "runtime_not_ready",
     });
     await delivery.acknowledge();
     return;
