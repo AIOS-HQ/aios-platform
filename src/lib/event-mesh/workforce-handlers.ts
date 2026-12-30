@@ -13,6 +13,10 @@ import { resumeApprovedExecution } from "@/lib/harmony/autonomy/execution-resump
 import { certifyWorkforceAgent } from "@/lib/workforce/certification";
 import { getAiosAgent, isFounderOnlyAgent, type AiosAgentKey } from "@/lib/workforce/registry";
 import { handleMasonEngineeringMessage } from "@/lib/workforce/mason-action";
+import {
+  assertMasonExecutionAllowed,
+  recordMasonExecutionHalt,
+} from "@/lib/workforce/autonomy";
 import { runConnectorCapability } from "@/lib/integrations/connector-runtime";
 import { classifyCommunicationRisk } from "@/lib/workforce/ambassador";
 import type { WorkItem } from "@/types/database";
@@ -414,6 +418,25 @@ async function dispatchToWorkerRuntime(message: AgentMessage, event: EventDelive
   if (message.to_agent === "aegis") return dispatchAegis(message, event, executionId);
 
   if (message.to_agent === "mason") {
+    // Kill-switch checkpoint 2 of 5 (Round 16): the worker/Dispatch
+    // route. The handler entry (checkpoint 1) would refuse as well, but
+    // the mesh branch refuses here so the dispatch outcome itself is an
+    // honest blocked — never a failed runtime call — and the halt is
+    // written to the autonomy audit.
+    const gate = await assertMasonExecutionAllowed(message.user_id);
+    if (!gate.allowed) {
+      await recordMasonExecutionHalt({
+        userId: message.user_id,
+        companyId: message.company_id ?? null,
+        action: message.subject ?? "mason_dispatch",
+        gate,
+      });
+      return {
+        kind: "blocked",
+        summary: `mason_halted:${gate.reason} | ${traceTail(event, executionId)}`,
+        policyOutcome: "denied",
+      };
+    }
     try {
       const result = await handleMasonEngineeringMessage({
         userId: message.user_id,

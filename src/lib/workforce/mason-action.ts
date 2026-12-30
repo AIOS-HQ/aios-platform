@@ -41,6 +41,10 @@ import {
 } from "@/lib/workforce/mason-ci-watch";
 import { recordMasonEngineeringLearning } from "@/lib/workforce/mason-learning";
 import {
+  assertMasonExecutionAllowed,
+  recordMasonExecutionHalt,
+} from "@/lib/workforce/autonomy";
+import {
   runMasonClosedLoopExecution,
   type MasonCiResult,
   type MasonClosedLoopAdapters,
@@ -162,6 +166,58 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     issueLabels: input.issueLabels ?? authored?.issueLabels,
   });
 
+  // Kill-switch checkpoint 1 of 5 (Round 16): the handler entry. Every
+  // product surface that reaches Mason — operator chat, per-agent chat,
+  // OS surfaces, the worker dispatch branch, the approval-resume spine —
+  // funnels through this handler, so the workforce kill switch is
+  // consulted here before retrieval or any execution machinery runs.
+  // (Authorship above is read-only planning, which the design permits to
+  // run while halted; nothing has written anything yet.) A refusal is a
+  // pre-dispatch refusal: it is recorded in the ledger and the autonomy
+  // audit, and it reports runtimeInvoked: false so an approval resume
+  // that lands here stays pending and retryable — never flipped.
+  const executionGate = await assertMasonExecutionAllowed(input.userId);
+  if (!executionGate.allowed) {
+    await recordMasonExecutionHalt({
+      userId: input.userId,
+      companyId,
+      action: input.message,
+      gate: executionGate,
+    });
+    try {
+      await appendMasonLedgerEvent({
+        executionId: identity.executionId,
+        userId: input.userId,
+        companyId,
+        eventType: "execution_cancelled",
+        runtimeState: "objective_received",
+        operationType: "kill_switch_gate",
+        resultStatus: "blocked",
+        failureClassification: executionGate.reason,
+        summary: `Mason execution halted before dispatch: ${executionGate.reason}.`,
+        metadata: { state: "objective_received", correlationId: identity.correlationId, taskVersion: task.version },
+        idempotencyKey: buildMasonLedgerIdempotencyKey(identity.executionId, "kill_switch_halt", executionGate.reason),
+      });
+    } catch (error) {
+      if (!isNextRequestScopeError(error)) throw error;
+    }
+    return {
+      status: "blocked" as const,
+      summary: `Mason execution halted by the workforce kill switch: ${executionGate.reason}. Nothing was executed.`,
+      pullRequestUrl: null,
+      previewUrl: null,
+      diagnostics: {
+        executionId: identity.executionId,
+        correlationId: identity.correlationId,
+        retrievalStatus: "not_run" as const,
+        retrievalEntries: 0,
+        // Pre-dispatch exit: the production runtime was never invoked.
+        runtimeInvoked: false,
+        killSwitchReason: executionGate.reason,
+      },
+    };
+  }
+
   const mayReadEngineeringMemory = authorization.verified && authorization.role !== "system";
   const retrieval = mayReadEngineeringMemory
     ? await retrieveMasonExecutionContext({
@@ -226,6 +282,12 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
   const engineeringFoundation = runtimePlan.executionPlan.engineeringFoundation;
 
   let productionResult: MasonProductionRuntimeResult | null = null;
+  // Set by the closed loop's kill-switch adapter when a mid-run check
+  // refuses: the handler composes an honest halt result from it below
+  // (the snapshot-restore message would misdescribe a kill-switch halt).
+  // A holder object, not a bare let: the adapter assigns it inside a
+  // closure, which TS control-flow narrowing cannot see.
+  const killSwitchHaltRef: { value: { reason: string; checkpoint: string } | null } = { value: null };
   const runtimeInput = {
     companyId,
     userId: input.userId,
@@ -247,6 +309,25 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
   } as const;
 
   const adapters: MasonClosedLoopAdapters = {
+    // Kill-switch checkpoint 4 of 5 (Round 16): inside the closed loop,
+    // at execution_started and before every correction/remediation
+    // attempt — a switch thrown while a run is in flight stops it at the
+    // next attempt, not at the next work order. The loop records the
+    // refusal reason as its terminal ledger detail; this adapter also
+    // captures it for the handler's summary and writes the autonomy
+    // audit row.
+    checkExecutionAllowed: async ({ checkpoint }) => {
+      const gate = await assertMasonExecutionAllowed(input.userId);
+      if (gate.allowed) return { allowed: true };
+      killSwitchHaltRef.value = { reason: gate.reason, checkpoint };
+      await recordMasonExecutionHalt({
+        userId: input.userId,
+        companyId,
+        action: input.message,
+        gate,
+      });
+      return { allowed: false, reason: gate.reason };
+    },
     retrieveContext: async () => ({ found: retrieval.status === "found", status: retrieval.status }),
     createPlan: async () => ({
       summary: [
@@ -578,6 +659,7 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     protectedResources: task.protectedResources.map((resource) => ({ kind: resource.kind, path: resource.path })),
     closedLoopTerminalState: loop.terminalState,
     contextPackageId: engineeringFoundation.contextPackage.contextId,
+    ...(killSwitchHaltRef.value ? { killSwitchReason: killSwitchHaltRef.value.reason } : {}),
   };
 
   const result = productionResult as MasonProductionRuntimeResult | null;
@@ -587,6 +669,22 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
   // the composed headline status is blocked, while a run that never
   // invoked the runtime must stay pending and retryable (Dec 29, 2026).
   const runtimeDiagnostics = { ...diagnostics, runtimeInvoked: result !== null };
+  const killSwitchHalt = killSwitchHaltRef.value;
+  if (!result && killSwitchHalt) {
+    // The closed loop halted at a kill-switch checkpoint before the
+    // production runtime ran (execution_started, or a correction /
+    // remediation attempt in a composition where the runtime had not
+    // produced a result). Name the halt honestly instead of falling
+    // through to the snapshot-restore message below, which describes a
+    // different situation. runtimeInvoked stays false: pre-dispatch.
+    return {
+      status: "blocked" as const,
+      summary: `Mason execution halted by the workforce kill switch: ${killSwitchHalt.reason} (checkpoint: ${killSwitchHalt.checkpoint}). The production runtime was not invoked. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
+      pullRequestUrl: null,
+      previewUrl: null,
+      diagnostics: runtimeDiagnostics,
+    };
+  }
   if (!result) {
     // The closed loop short-circuited on a restored terminal snapshot and
     // never invoked the production runtime (a genuinely finished execution

@@ -109,6 +109,19 @@ async function readClassifyAndNormalize(missingChecksPendingUntilMs: number | nu
   return { read, observedChecks, classified };
 }
 
+vi.mock("@/lib/workforce/autonomy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/workforce/autonomy")>();
+  return {
+    ...actual,
+    // Round 16: Mason's execution path now consults the workforce kill
+    // switch. These tests exercise that path with the switch in its
+    // current (allowed) state; the halt behavior itself is covered by
+    // mason-kill-switch-round16.test.ts.
+    assertMasonExecutionAllowed: vi.fn(async () => ({ allowed: true as const })),
+    recordMasonExecutionHalt: vi.fn(async () => undefined),
+  };
+});
+
 describe("fix A: check-runs evidence reaches the classifier end to end", () => {
   beforeEach(() => {
     stubGithubFetch();

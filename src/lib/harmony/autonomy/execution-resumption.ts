@@ -16,6 +16,7 @@ import "server-only";
 import type { ApprovalPayload, ExecutionResult } from "./types";
 import type { WorkItem } from "@/types/database";
 import { getConnector } from "@/lib/integrations/connectors";
+import type { MasonExecutionGate } from "@/lib/workforce/autonomy";
 
 export interface ResumeDeps {
   getApprovalPayload: (userId: string, approvalId: string) => Promise<ApprovalPayload | null>;
@@ -69,6 +70,18 @@ export interface ResumeDeps {
     userId: string,
     workItemId: string,
   ) => Promise<"completed" | "awaiting_approval" | "blocked">;
+  /**
+   * Kill-switch gate for the Mason dispatch branch (Round 16): an
+   * approval granted before the workforce kill switch was thrown must
+   * not execute after it. Defaults to the shared workforce assertion.
+   */
+  checkMasonExecutionAllowed: (userId: string) => Promise<MasonExecutionGate>;
+  recordMasonExecutionHalt: (params: {
+    userId: string;
+    companyId: string | null;
+    action: string;
+    gate: Extract<MasonExecutionGate, { allowed: false }>;
+  }) => Promise<void>;
   now: () => Date;
 }
 
@@ -121,6 +134,10 @@ function defaultDeps(): ResumeDeps {
         issueLabels: Array.isArray(runtimeRequest.issueLabels) ? runtimeRequest.issueLabels.filter((item): item is string => typeof item === "string") : [],
       });
     },
+    checkMasonExecutionAllowed: async (userId) =>
+      (await import("@/lib/workforce/autonomy")).assertMasonExecutionAllowed(userId),
+    recordMasonExecutionHalt: async (params) =>
+      (await import("@/lib/workforce/autonomy")).recordMasonExecutionHalt(params),
     runWorkItem: async (userId, workItemId) => {
       const { createWorkforceClient } = await import("@/lib/event-mesh/workforce-client");
       const supabase = await createWorkforceClient();
@@ -671,6 +688,29 @@ export async function resumeApprovedExecution(
 
     // Mason dispatch — payload carries objective + repository.
     if (approval.original_agent === "mason") {
+      // Kill-switch checkpoint 3 of 5 (Round 16): the approval-resumption
+      // branch. The Founder approved this payload possibly long before
+      // the workforce kill switch was thrown; the approval must not
+      // execute after it. A refusal here is a pre-dispatch refusal —
+      // recorded as blocked/recoverable with dispatched: false — so the
+      // payload is NOT flipped and the resume stays retryable once the
+      // switch clears.
+      const gate = await d.checkMasonExecutionAllowed(userId);
+      if (!gate.allowed) {
+        await d.recordMasonExecutionHalt({
+          userId,
+          companyId,
+          action: `resume:${approval.original_action}`,
+          gate,
+        });
+        const result = await recordResult(d, userId, companyId, approval, identity, "blocked", {
+          code: gate.reason,
+          message: `Mason resume halted before dispatch: ${gate.reason}. The approval was not executed and remains resumable once execution is allowed again.`,
+          recoverable: true,
+        });
+        return { ok: false, dispatched: false, error: gate.reason, execution_result: result ?? undefined };
+      }
+
       const objective = typeof params.objective === "string" ? params.objective : "";
       const repository = typeof params.repository === "string" ? params.repository : "";
       const masonRes = await d.runMason({

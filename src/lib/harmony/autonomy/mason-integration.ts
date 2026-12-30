@@ -13,6 +13,7 @@ import "server-only";
 
 import { getActiveDirectives, createApprovalPayload } from "./data-access";
 import { evaluateAutonomyPolicy, canExecute, needsApproval, isBlocked } from "./policy-engine";
+import { assertMasonExecutionAllowed } from "@/lib/workforce/autonomy";
 import type {
   AutonomyPolicyDecision,
   AutonomyPolicyRequest,
@@ -260,6 +261,24 @@ export async function determineMasonExecutionReadiness(
   approval_id?: string;
   reason: string;
 }> {
+  // Kill-switch checkpoint 5 of 5 (Round 16): the production runtime's
+  // readiness gate, alongside its policy evaluation and health checks.
+  // A halted workforce is never "ready": the runtime's is_blocked path
+  // records the refusal in the execution ledger and returns blocked.
+  // This check precedes even the founderApproved short-circuit inside
+  // the policy evaluation — an approval granted before the switch was
+  // thrown must not execute after it.
+  const gate = await assertMasonExecutionAllowed(userId);
+  if (!gate.allowed) {
+    return {
+      ready_to_execute: false,
+      ready_now: false,
+      requires_approval: false,
+      is_blocked: true,
+      reason: `${gate.reason}: Mason execution is halted by the workforce ${gate.decision === "lockdown" ? "lockdown" : "kill switch"}.`,
+    };
+  }
+
   const decision = await evaluateMasonExecutionPolicy(
     userId,
     companyId,

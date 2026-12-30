@@ -213,6 +213,129 @@ export async function recordAutonomyDecision(params: {
   if (error) console.error("[workforce/autonomy] audit", error.message);
 }
 
+/**
+ * Mason kill-switch gate (Round 16, 2026-12-29). The workforce kill switch
+ * and lockdown live in `agent_autonomy_global`, but until this round nothing
+ * on Mason's execution path consulted them. `assertMasonExecutionAllowed`
+ * is the ONE shared check every Mason checkpoint calls (handler entry,
+ * worker dispatch, approval resumption, closed-loop attempts, production
+ * runtime readiness) so the brake cannot be present in one route and
+ * missing in another.
+ *
+ * Fail-closed: the gate refuses whenever the switch state cannot be
+ * determined — the client cannot be built, the query errors, or a present
+ * row's switch fields are not booleans (malformed). A MISSING row is the
+ * one case that resolves as allowed: `getAutonomyState` (the canonical
+ * loader) defines an absent row as DEFAULT_GLOBAL (kill_switch: false,
+ * lockdown: false) — "never configured" is a loaded state, not an
+ * unreadable one, and treating absence as refusal would halt Mason for
+ * every user who has never opened the autonomy settings.
+ */
+export type MasonExecutionGate =
+  | { allowed: true }
+  | {
+      allowed: false;
+      /** The autonomy-audit decision recorded for this halt. */
+      decision: "kill_switch" | "lockdown";
+      /** Stable machine reason naming why execution is halted. */
+      reason:
+        | "workforce_kill_switch_engaged"
+        | "workforce_lockdown_active"
+        | "workforce_kill_switch_state_unavailable";
+      /** "engaged" = the switch/lockdown is on; "state_unavailable" = the
+       * state could not be determined and the gate failed closed. */
+      cause: "engaged" | "state_unavailable";
+    };
+
+export async function assertMasonExecutionAllowed(userId: string): Promise<MasonExecutionGate> {
+  const unavailable: MasonExecutionGate = {
+    allowed: false,
+    decision: "kill_switch",
+    reason: "workforce_kill_switch_state_unavailable",
+    cause: "state_unavailable",
+  };
+  if (!userId) return unavailable;
+
+  let row: { kill_switch: unknown; lockdown: unknown } | null;
+  try {
+    const supabase = await createWorkforceClient();
+    const { data, error } = await supabase
+      .from("agent_autonomy_global")
+      .select("kill_switch, lockdown")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) {
+      console.error("[workforce/autonomy] mason gate read", error.message);
+      return unavailable;
+    }
+    row = (data as { kill_switch: unknown; lockdown: unknown } | null) ?? null;
+  } catch (err) {
+    console.error(
+      "[workforce/autonomy] mason gate read failed",
+      err instanceof Error ? err.message : String(err),
+    );
+    return unavailable;
+  }
+
+  // No row: canonical defaults (see getAutonomyState) — switch never
+  // configured for this user, which the codebase defines as off.
+  if (!row) return { allowed: true };
+  if (typeof row.kill_switch !== "boolean" || typeof row.lockdown !== "boolean") {
+    console.error("[workforce/autonomy] mason gate malformed row for user", userId);
+    return unavailable;
+  }
+  if (row.kill_switch) {
+    return {
+      allowed: false,
+      decision: "kill_switch",
+      reason: "workforce_kill_switch_engaged",
+      cause: "engaged",
+    };
+  }
+  if (row.lockdown) {
+    return {
+      allowed: false,
+      decision: "lockdown",
+      reason: "workforce_lockdown_active",
+      cause: "engaged",
+    };
+  }
+  return { allowed: true };
+}
+
+/**
+ * Record a kill-switch halt in the autonomy audit (decision kill_switch /
+ * lockdown, per the gate). Best-effort by design — like the Mason ledger,
+ * a failed audit write must never mask or replace the halt itself — so
+ * this never throws; the caller's own blocked record (execution_result /
+ * ledger event / dispatch outcome) is the record of record.
+ */
+export async function recordMasonExecutionHalt(params: {
+  userId: string;
+  companyId: string | null;
+  action: string;
+  gate: Extract<MasonExecutionGate, { allowed: false }>;
+}): Promise<void> {
+  try {
+    await recordAutonomyDecision({
+      userId: params.userId,
+      companyId: params.companyId,
+      agent: "mason",
+      action: params.action,
+      category: "code",
+      riskLevel: null,
+      decision: params.gate.decision,
+      detail: `${params.gate.reason} (${params.gate.cause})`,
+      refType: "mason_execution_gate",
+    });
+  } catch (err) {
+    console.error(
+      "[workforce/autonomy] mason halt audit failed",
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+}
+
 export interface AutonomyAuditRow {
   id: string;
   agent: string;

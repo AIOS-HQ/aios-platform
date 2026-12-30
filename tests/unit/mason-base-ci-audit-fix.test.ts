@@ -159,6 +159,19 @@ beforeEach(() => {
 /* Fix 1 — base provenance                                             */
 /* ------------------------------------------------------------------ */
 
+vi.mock("@/lib/workforce/autonomy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/workforce/autonomy")>();
+  return {
+    ...actual,
+    // Round 16: Mason's execution path now consults the workforce kill
+    // switch. These tests exercise that path with the switch in its
+    // current (allowed) state; the halt behavior itself is covered by
+    // mason-kill-switch-round16.test.ts.
+    assertMasonExecutionAllowed: vi.fn(async () => ({ allowed: true as const })),
+    recordMasonExecutionHalt: vi.fn(async () => undefined),
+  };
+});
+
 describe("fix 1: deterministic objective parser", () => {
   it("extracts the base named by from/against/base-branch phrasing", async () => {
     const { parseBaseBranchFromObjective } = await import("@/lib/workforce/mason-authorship");

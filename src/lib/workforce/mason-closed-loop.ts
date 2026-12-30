@@ -170,6 +170,17 @@ export type MasonClosedLoopAdapters = {
   sleep?: (ms: number) => Promise<void>;
   evaluateMergeGate: (input: MasonClosedLoopInput & { ci: MasonCiResult }) => Promise<MasonMergeGateResult>;
   performMerge: (input: MasonClosedLoopInput & { expectedHeadSha?: string | null }) => Promise<{ mergedSha: string; merged?: boolean }>;
+  /**
+   * Kill-switch gate (Round 16): consulted at `execution_started` and
+   * before every correction / remediation attempt, so a switch thrown
+   * mid-run stops the run at the next attempt instead of only blocking
+   * the next work order. Optional: compositions that do not supply it
+   * keep the pre-Round-16 behavior; the production composition
+   * (mason-action) always supplies it, backed by the shared workforce
+   * kill-switch assertion. A refusal ends the run with the refusal
+   * reason recorded as the terminal step's ledger detail.
+   */
+  checkExecutionAllowed?: (input: MasonClosedLoopInput & { checkpoint: "execution_started" | "correction_attempt" | "remediation_attempt"; attempt: number }) => Promise<{ allowed: boolean; reason?: string }>;
   writeJulius: (input: MasonClosedLoopInput & { terminalState: MasonTerminalState; report: MasonFinalReport }) => Promise<void>;
   appendLedger: (input: MasonClosedLoopInput & { state: MasonClosedLoopState; detail?: string }) => Promise<void>;
   buildFinalReport: (input: MasonClosedLoopInput & { terminalState: MasonTerminalState; states: MasonClosedLoopStepRecord[]; validationAttempts: number; ciAttempts: number; ciPassed: boolean; merged: boolean; unresolvedGate: boolean }) => Promise<MasonFinalReport>;
@@ -342,6 +353,26 @@ export async function runMasonClosedLoopExecution(
   const plan = await adapters.createPlan(input);
   await transition("plan_ready", plan.summary);
   await transition("execution_started");
+  if (adapters.checkExecutionAllowed) {
+    const gate = await adapters.checkExecutionAllowed({ ...input, checkpoint: "execution_started", attempt: 0 });
+    if (!gate.allowed) {
+      const reason = gate.reason ?? "workforce_kill_switch_engaged";
+      await transition("failed", reason);
+      await transition("completed");
+      const report = await adapters.buildFinalReport({
+        ...input,
+        terminalState: "failed",
+        states,
+        validationAttempts,
+        ciAttempts,
+        ciPassed,
+        merged,
+        unresolvedGate: true,
+      });
+      await adapters.writeJulius({ ...input, terminalState: "failed", report });
+      return { executionId: input.executionId, correlationId: input.correlationId, terminalState: "failed", states, report };
+    }
+  }
   const runtimeExecution = await adapters.runExecution({ ...input, plan });
   const productionExecution = "status" in runtimeExecution ? runtimeExecution : null;
 
@@ -439,6 +470,26 @@ export async function runMasonClosedLoopExecution(
     }
 
     validationAttempts += 1;
+    if (adapters.checkExecutionAllowed) {
+      const gate = await adapters.checkExecutionAllowed({ ...input, checkpoint: "correction_attempt", attempt: validationAttempts });
+      if (!gate.allowed) {
+        const reason = gate.reason ?? "workforce_kill_switch_engaged";
+        await transition("escalated", reason);
+        await transition("completed");
+        const report = await adapters.buildFinalReport({
+          ...input,
+          terminalState: "escalated",
+          states,
+          validationAttempts,
+          ciAttempts,
+          ciPassed,
+          merged,
+          unresolvedGate: true,
+        });
+        await adapters.writeJulius({ ...input, terminalState: "escalated", report });
+        return { executionId: input.executionId, correlationId: input.correlationId, terminalState: "escalated", states, report };
+      }
+    }
     await transition("correction_planned", `attempt_${validationAttempts}`);
     await adapters.planCorrection({ ...input, attempt: validationAttempts });
     await transition("correction_running", `attempt_${validationAttempts}`);
@@ -533,6 +584,26 @@ export async function runMasonClosedLoopExecution(
       }
 
       ciAttempts += 1;
+      if (adapters.checkExecutionAllowed) {
+        const gate = await adapters.checkExecutionAllowed({ ...input, checkpoint: "remediation_attempt", attempt: ciAttempts });
+        if (!gate.allowed) {
+          const reason = gate.reason ?? "workforce_kill_switch_engaged";
+          await transition("escalated", reason);
+          await transition("completed");
+          const report = await adapters.buildFinalReport({
+            ...input,
+            terminalState: "escalated",
+            states,
+            validationAttempts,
+            ciAttempts,
+            ciPassed,
+            merged,
+            unresolvedGate: true,
+          });
+          await adapters.writeJulius({ ...input, terminalState: "escalated", report });
+          return { executionId: input.executionId, correlationId: input.correlationId, terminalState: "escalated", states, report };
+        }
+      }
       const remediationDecision = await adapters.decideRemediation({ ...input, attempt: ciAttempts, ci });
       if (!remediationDecision.run) {
         await transition("escalated", remediationDecision.detail ?? "ci_remediation_denied");
