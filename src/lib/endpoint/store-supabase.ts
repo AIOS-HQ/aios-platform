@@ -3,12 +3,25 @@ import "server-only";
 /**
  * Harmony Endpoint — Supabase store (the app implementation).
  *
- * Client resolution follows the platform's standard pattern
- * (createWorkforceClient): cookie-bound RLS client inside a request,
- * service-role admin client in the standalone worker. All queries are
- * tenant-scoped by explicit user_id/company_id/device filters — devices
- * themselves never touch the database; they authenticate at the API layer
- * (see device-registry.ts) and this store is only reached server-side.
+ * Client resolution: this store ALWAYS uses the service-role admin
+ * client (createAdminClient), in every context — web request, API
+ * route, and the standalone worker alike. It deliberately does NOT
+ * follow the workforce pattern (createWorkforceClient): every
+ * endpoint surface runs in the web app, including the device-facing
+ * routes (enroll / poll / result), which authenticate devices at the
+ * API layer and hold NO user session at all, so a cookie-bound RLS
+ * client can neither serve them (no session to bind) nor read the
+ * endpoint tables (the `authenticated` role holds no privileges on
+ * them — the dashboard's permission-denied failure in production).
+ * The admin client is safe here because this store is only reached
+ * server-side (note the "server-only" import), every query is
+ * tenant-scoped by explicit user_id/company_id/device filters in the
+ * service layer, devices authenticate at the API layer against
+ * credential hashes (see device-registry.ts) and never touch the
+ * database, and the audit inserts into activity_events already assume
+ * a privileged writer. If the admin client cannot be built (service-
+ * role key not configured), db() throws — fail-closed, never a silent
+ * fallback to the cookie client.
  *
  * Audit records are written to activity_events — the same table and
  * column mapping emitActivity uses (src/lib/harmony/os/events.ts) — but
@@ -26,7 +39,7 @@ import "server-only";
  * tables (endpoint_preapproval_policies, endpoint_fix_rejections) come
  * from 20261230010000_harmony_endpoint_remediation.sql, same posture.
  */
-import { createWorkforceClient } from "@/lib/event-mesh/workforce-client";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   EndpointAuditRecord,
@@ -43,7 +56,13 @@ import type {
 } from "./store";
 
 async function db(): Promise<SupabaseClient> {
-  return createWorkforceClient();
+  const admin = createAdminClient();
+  if (!admin) {
+    throw new Error(
+      "[endpoint] Supabase admin client unavailable: SUPABASE_SERVICE_ROLE_KEY is not configured.",
+    );
+  }
+  return admin;
 }
 
 interface DeviceDbRow {
