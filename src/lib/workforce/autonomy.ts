@@ -63,6 +63,14 @@ export interface AutonomyGlobal {
   max_delegation_depth: number;
   require_audit: boolean;
   notify_on_medium: boolean;
+  /**
+   * Round 19 (§3.3): Mason's proactive daily cap. Optional because the
+   * column arrives by migration (20261230000000) — until it exists the
+   * field is absent from the row and the proactive reader applies the
+   * design default (5). Read it through `getMasonProactiveDailyCap`,
+   * never from this cast.
+   */
+  proactive_daily_cap?: number | null;
 }
 
 export interface AutonomyAgentSetting {

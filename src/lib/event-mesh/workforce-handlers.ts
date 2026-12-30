@@ -231,9 +231,30 @@ async function dispatchAuditor(message: AgentMessage, event: EventDelivery["even
       };
     }
     const report = await runAudit(message.user_id, message.company_id);
+    // Round 19: the proactive watch rides the Auditor's governance
+    // heartbeat — this platform has no cron daemon, and dispatched
+    // sweeps (envelopes carry scheduledFor) are its periodic trigger.
+    // The pass files/queues what the sweep and Mason's own ledger
+    // show, parks twice-failed fingerprints, and dispatches only
+    // proven-shape fixes through the governed handler. Fail-open, like
+    // the sweep's own side effects: a watch failure never fails the
+    // Auditor's dispatch.
+    let proactive = "proactive_watch=skipped";
+    try {
+      const { runMasonProactiveWatch } = await import(
+        "@/lib/harmony/autonomy/mason-proactive-data"
+      );
+      const watch = await runMasonProactiveWatch({
+        userId: message.user_id,
+        companyId: message.company_id,
+      });
+      proactive = `proactive:filed=${watch.filed}:never_touch=${watch.neverTouch}:parked=${watch.parkedNow}:dispatched=${watch.dispatched}:deferred=${watch.deferred}:halted=${watch.halted}`;
+    } catch {
+      proactive = "proactive_watch=failed_open";
+    }
     return {
       kind: "completed",
-      summary: `auditor_sweep:posture=${report.posture}:score=${report.score}:remediations=${sweep.remediations}:${report.summary} | ${traceTail(event, executionId)}`,
+      summary: `auditor_sweep:posture=${report.posture}:score=${report.score}:remediations=${sweep.remediations}:${report.summary}:${proactive} | ${traceTail(event, executionId)}`,
       policyOutcome: "allowed",
     };
   } catch (error) {

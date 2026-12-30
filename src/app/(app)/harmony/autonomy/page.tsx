@@ -9,6 +9,7 @@ import {
   ACTION_CATEGORIES,
   isRestrictedCategory,
 } from "@/lib/workforce/autonomy";
+import { getMasonProactiveDailyCap } from "@/lib/harmony/autonomy/mason-proactive-data";
 import { formatDate } from "@/lib/format";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent } from "@/components/ui/card";
@@ -49,9 +50,12 @@ export default async function AutonomyPage() {
   const t = await getTranslations("autonomy");
   const locale = await getLocale();
   const user = await requireUser();
-  const [state, audit] = await Promise.all([
+  const [state, audit, proactiveDailyCap] = await Promise.all([
     getAutonomyState(user.id),
     listAutonomyAudit(user.id, 100),
+    // Round 19: the proactive cap is read through its tolerant reader
+    // (design default 5 until the column's migration is applied).
+    getMasonProactiveDailyCap(user.id),
   ]);
 
   const todayStart = new Date();
@@ -225,6 +229,7 @@ export default async function AutonomyPage() {
               max_actions_per_hour: state.global.max_actions_per_hour,
               max_delegation_depth: state.global.max_delegation_depth,
               notify_on_medium: state.global.notify_on_medium,
+              proactive_daily_cap: proactiveDailyCap,
             }}
             agents={AIOS_WORKFORCE.map((a) => {
               const s = state.agents[a.key];

@@ -24,6 +24,8 @@ export interface GlobalView {
   max_actions_per_hour: number;
   max_delegation_depth: number;
   notify_on_medium: boolean;
+  /** Round 19: Mason's proactive daily cap (design §3.3, default 5). */
+  proactive_daily_cap: number;
 }
 export interface AgentView {
   key: string;
@@ -127,6 +129,10 @@ export function AutonomyControls({
           <label className="flex items-center justify-between gap-3 text-sm">
             <LabelText label={t("maxDelegationDepth")} help={t("help.maxDelegationDepth")} />
             <input type="number" name="max_delegation_depth" min={0} defaultValue={global.max_delegation_depth} className={`${SELECT} w-24`} />
+          </label>
+          <label className="flex items-center justify-between gap-3 text-sm">
+            <LabelText label={t("proactiveDailyCap")} help={t("help.proactiveDailyCap")} />
+            <input type="number" name="proactive_daily_cap" min={0} max={50} defaultValue={global.proactive_daily_cap} className={`${SELECT} w-24`} />
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="notify_on_medium" defaultChecked={global.notify_on_medium} />

@@ -249,7 +249,13 @@ function extractEvidence(events: readonly MasonExecutionLedgerEvent[]): MasonDig
  * (`no_progress:<rule>:<12-hex>`). Anything else is not a fingerprint
  * and is reported as absent rather than guessed.
  */
-function extractFingerprint(
+/**
+ * Exported for Round 19: the proactive watcher's proven-shape registry
+ * keys itself by exactly the fingerprints this extractor recovers from
+ * the records, so a shape is "proven" under the same fingerprint the
+ * digest would print for the failure. The computation here is unchanged.
+ */
+export function extractMasonFailureFingerprint(
   errorText: string,
   metadata: Record<string, unknown> | undefined,
 ): string | null {
@@ -605,7 +611,7 @@ export function computeMasonDigest(input: MasonDigestInput): MasonDigest {
         terminalState: run.terminalState as "escalated" | "failed",
         errorText,
         fingerprint: run.terminalEvent
-          ? extractFingerprint(errorText, run.terminalEvent.metadata)
+          ? extractMasonFailureFingerprint(errorText, run.terminalEvent.metadata)
           : null,
         validationAttempts: run.validationAttempts,
         ciAttempts: run.ciAttempts,
@@ -648,7 +654,7 @@ export function computeMasonDigest(input: MasonDigestInput): MasonDigest {
       immediateNotices.push({
         kind: "severe_never_touch_finding",
         executionId: event.execution_id,
-        fingerprint: extractFingerprint(event.summary, event.metadata),
+        fingerprint: extractMasonFailureFingerprint(event.summary, event.metadata),
         detail: event.summary,
         at: event.created_at,
       });

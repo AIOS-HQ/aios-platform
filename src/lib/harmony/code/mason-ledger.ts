@@ -21,6 +21,11 @@ export type MasonExecutionLedgerEventType =
   | "reporting_started"
   | "reporting_completed"
   | "self_repair_attempt"
+  | "proactive_issue_queued"
+  | "proactive_never_touch_finding"
+  | "proactive_fix_dispatched"
+  | "fingerprint_parked"
+  | "fingerprint_cleared"
   | "execution_completed"
   | "execution_failed"
   | "execution_cancelled";
@@ -101,6 +106,15 @@ const SAFE_METADATA_ALLOWLIST = new Set([
   "failedWithoutRemediation",
   "evidenceComplete",
   "missingLedgerStages",
+  // Round 19 (proactive loop): the watcher's filing keys. The Round 20
+  // digest reads `fingerprint`, `reason` and `attempts` verbatim from
+  // proactive_issue_queued / fingerprint_parked rows, so they must
+  // survive this allowlist or the digest's proactive section starves.
+  "fingerprint",
+  "reason",
+  "attempts",
+  "bucket",
+  "source",
 ]);
 
 function sanitizeMetadata(metadata?: Record<string, unknown>): Record<string, unknown> {

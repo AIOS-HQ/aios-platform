@@ -50,6 +50,24 @@ export async function updateGlobalAutonomy(_prev: ActionState, formData: FormDat
     { onConflict: "user_id" },
   );
   if (error) return { status: "error", message: t("errors.generic") };
+  // Round 19: persist Mason's proactive daily cap when the form carries
+  // it. This is a SEPARATE best-effort upsert on purpose: the column
+  // arrives by migration (20261230000000), so until that migration is
+  // applied this write errors — swallowed, so the rest of the global
+  // settings still save and the proactive reader keeps applying the
+  // design default (5). PostgREST upserts touch only the columns in
+  // the payload, so no other global field can be clobbered by it.
+  const proactiveCapRaw = formData.get("proactive_daily_cap");
+  if (proactiveCapRaw !== null) {
+    const cap = Math.min(50, Math.max(0, toInt(proactiveCapRaw)));
+    try {
+      await supabase
+        .from("agent_autonomy_global")
+        .upsert({ user_id: user.id, proactive_daily_cap: cap }, { onConflict: "user_id" });
+    } catch {
+      // Column not migrated yet — the default applies; never fail the save.
+    }
+  }
   revalidatePath("/harmony/autonomy");
   return { status: "success", message: "" };
 }
