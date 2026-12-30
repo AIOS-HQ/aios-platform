@@ -161,7 +161,7 @@ describe("AzureServiceBusEventMesh switch behavior", () => {
     new AzureServiceBusEventMesh(makeConfig({ connectionString: conn, namespace: "" }));
 
     expect(clientCtorArgs.length).toBeGreaterThanOrEqual(1);
-    expect(clientCtorArgs[0]).toEqual([conn]);
+    expect(clientCtorArgs[0]).toEqual([conn, { webSocketOptions: { webSocket: WebSocket } }]);
   });
 
   it("dead-letters an undecodable message immediately and archives the trace", async () => {

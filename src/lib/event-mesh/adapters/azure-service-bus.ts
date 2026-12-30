@@ -30,6 +30,26 @@ function buildFullyQualifiedNamespace(namespace: string): string {
   return `${namespace}.servicebus.windows.net`;
 }
 
+/**
+ * Transport selection for the Service Bus data plane. The SDK's default is
+ * AMQP over TCP (ports 5671/5672): the standalone worker (Azure Container
+ * Apps) can open those, but the web app (Vercel serverless) cannot — its
+ * egress is web ports only, so a default client there never connects and
+ * every publish fails (observed live 2026-12-30: web dispatches recorded in
+ * the app's Activity log never reached the mesh). Outside the worker
+ * process, route the data plane over AMQP-over-WebSockets (port 443) using
+ * the runtime's global WebSocket (Node 22). The worker process — marked
+ * AIOS_EVENT_MESH_WORKER=true — keeps its proven TCP path.
+ */
+export function serviceBusClientOptions(
+  env: NodeJS.ProcessEnv = process.env,
+): { webSocketOptions: { webSocket: typeof WebSocket } } | undefined {
+  if (env.AIOS_EVENT_MESH_WORKER === "true") return undefined;
+  const webSocketImpl = (globalThis as { WebSocket?: typeof WebSocket }).WebSocket;
+  if (!webSocketImpl) return undefined;
+  return { webSocketOptions: { webSocket: webSocketImpl } };
+}
+
 function namespaceFromConnectionString(connectionString: string): string {
   const match = /Endpoint=sb:\/\/([^/;]+)/i.exec(connectionString);
   return match?.[1] ?? "connection-string";
@@ -119,7 +139,7 @@ export class AzureServiceBusEventMesh implements EventMesh {
       // Connection-string activation: the string embeds the namespace and is
       // the credential (namespace SAS). This is the flip-the-env switch.
       this.fqNamespace = namespaceFromConnectionString(connectionString);
-      this.serviceBusClient = new ServiceBusClient(connectionString);
+      this.serviceBusClient = new ServiceBusClient(connectionString, serviceBusClientOptions());
       this.adminClient = new ServiceBusAdministrationClient(connectionString);
     } else {
       // Managed-identity activation: DefaultAzureCredential against the
@@ -127,7 +147,7 @@ export class AzureServiceBusEventMesh implements EventMesh {
       // on the namespace for the caller's identity).
       this.fqNamespace = buildFullyQualifiedNamespace(config.azureServiceBus.namespace);
       const credential = new DefaultAzureCredential();
-      this.serviceBusClient = new ServiceBusClient(this.fqNamespace, credential);
+      this.serviceBusClient = new ServiceBusClient(this.fqNamespace, credential, serviceBusClientOptions());
       this.adminClient = new ServiceBusAdministrationClient(this.fqNamespace, credential);
     }
     this.sender = this.serviceBusClient.createSender(this.topicName);

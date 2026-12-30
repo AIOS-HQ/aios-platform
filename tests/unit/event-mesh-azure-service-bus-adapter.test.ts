@@ -199,3 +199,28 @@ describe("AzureServiceBusEventMesh", () => {
     expect(closeClientMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("serviceBusClientOptions", () => {
+  it("keeps the default TCP transport in the worker process", async () => {
+    const { serviceBusClientOptions } = await import("@/lib/event-mesh/adapters/azure-service-bus");
+    expect(serviceBusClientOptions({ AIOS_EVENT_MESH_WORKER: "true" })).toBeUndefined();
+  });
+
+  it("selects the WebSocket transport outside the worker when a WebSocket implementation exists", async () => {
+    const { serviceBusClientOptions } = await import("@/lib/event-mesh/adapters/azure-service-bus");
+    const options = serviceBusClientOptions({});
+    expect(options?.webSocketOptions.webSocket).toBe(WebSocket);
+  });
+
+  it("falls back to the default transport when no WebSocket implementation is available", async () => {
+    const { serviceBusClientOptions } = await import("@/lib/event-mesh/adapters/azure-service-bus");
+    const original = globalThis.WebSocket;
+    // @ts-expect-error simulate a runtime without a global WebSocket
+    delete globalThis.WebSocket;
+    try {
+      expect(serviceBusClientOptions({})).toBeUndefined();
+    } finally {
+      globalThis.WebSocket = original;
+    }
+  });
+});
