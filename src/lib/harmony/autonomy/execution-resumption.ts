@@ -60,7 +60,10 @@ export interface ResumeDeps {
     summary: string;
     pullRequestUrl: string | null;
     previewUrl: string | null;
-    diagnostics?: Record<string, unknown> & { closedLoopTerminalState?: string | null };
+    diagnostics?: Record<string, unknown> & {
+      closedLoopTerminalState?: string | null;
+      runtimeInvoked?: boolean;
+    };
   }>;
   runWorkItem: (
     userId: string,
@@ -137,6 +140,22 @@ function defaultDeps(): ResumeDeps {
 
 export interface ResumeOutcome {
   ok: boolean;
+  /**
+   * True when the saved execution was genuinely dispatched to its runtime
+   * and a result was recorded from that dispatch — whatever headline
+   * status the result carries. False for every pre-dispatch refusal (not
+   * found, expired, policy validation, missing identity, unsupported
+   * agent) and for resumes whose runtime could not be invoked.
+   *
+   * Callers flip the approval payload on `ok || dispatched`: the
+   * Founder's approval is recorded once the approved work actually ran.
+   * Keying the flip to `ok` alone (headline status "completed") made it
+   * unreachable for any run whose composed status is blocked — e.g. a
+   * Mason run that executed fully and ended escalated at a gate
+   * (Dec 29, 2026) — while a never-dispatched resume must stay pending
+   * and retryable, which `dispatched: false` preserves.
+   */
+  dispatched: boolean;
   error?: string;
   execution_result?: ExecutionResult;
 }
@@ -472,8 +491,9 @@ async function recordResult(
  *
  * Loads the still-pending payload, blocks resumption of expired approvals,
  * dispatches to the original runtime with approval granted, and records the
- * result. It does NOT flip the payload's approved flag — the caller marks it
- * approved only after a successful resume, so a failed resume stays retryable.
+ * result. It does NOT flip the payload's approved flag itself — the caller
+ * marks it approved when the resume reports `ok || dispatched` (the work
+ * actually ran), so a resume that never dispatched stays retryable.
  */
 export async function resumeApprovedExecution(
   userId: string,
@@ -490,7 +510,7 @@ export async function resumeApprovedExecution(
   // action) permanently unable to find their payload.
   const approval = await d.getApprovalPayload(userId, approvalId);
   if (!approval) {
-    return { ok: false, error: "approval_not_found_or_not_approved" };
+    return { ok: false, dispatched: false, error: "approval_not_found_or_not_approved" };
   }
 
   // Expired approvals can never resume.
@@ -502,7 +522,7 @@ export async function resumeApprovedExecution(
       message: `Approval ${approvalId} expired at ${approval.expires_at}; cannot resume.`,
       recoverable: false,
     });
-    return { ok: false, error: "expired", execution_result: result ?? undefined };
+    return { ok: false, dispatched: false, error: "expired", execution_result: result ?? undefined };
   }
 
   const params = (approval.original_params ?? {}) as Record<string, unknown>;
@@ -515,7 +535,7 @@ export async function resumeApprovedExecution(
       message: canonicalPolicy.message,
       recoverable: canonicalPolicy.recoverable,
     });
-    return { ok: false, error: canonicalPolicy.code, execution_result: result ?? undefined };
+    return { ok: false, dispatched: false, error: canonicalPolicy.code, execution_result: result ?? undefined };
   }
 
   const mergeValidation = validateMergeResumePayload(approval, params);
@@ -525,7 +545,7 @@ export async function resumeApprovedExecution(
       message: mergeValidation.reason,
       recoverable: true,
     });
-    return { ok: false, error: "invalid_merge_resume_context", execution_result: result ?? undefined };
+    return { ok: false, dispatched: false, error: "invalid_merge_resume_context", execution_result: result ?? undefined };
   }
 
   if (
@@ -541,6 +561,7 @@ export async function resumeApprovedExecution(
     });
     return {
       ok: false,
+      dispatched: false,
       error: "missing_execution_identity",
       execution_result: result ?? undefined,
     };
@@ -548,8 +569,14 @@ export async function resumeApprovedExecution(
 
   const prior = await findPriorCanonicalExecution(d, userId, companyId, identity);
   if (prior && isTerminalPriorResult(prior)) {
+    // No dispatch happens on this call — the outcome replays the prior
+    // recorded result. `dispatched` mirrors `ok` here so this path grants
+    // the payload flip no power beyond what a completed prior already
+    // had; a dispatched-but-blocked prior flipped (or not) under its own
+    // resume call, under the same rule.
     return {
       ok: prior.status === "completed",
+      dispatched: prior.status === "completed",
       error: prior.status === "completed" ? undefined : prior.error?.message,
       execution_result: prior,
     };
@@ -575,7 +602,7 @@ export async function resumeApprovedExecution(
           message: "Connector resume blocked: provider is not supported by the connector registry.",
           recoverable: false,
         });
-        return { ok: false, error: "unsupported_connector_provider", execution_result: result ?? undefined };
+        return { ok: false, dispatched: false, error: "unsupported_connector_provider", execution_result: result ?? undefined };
       }
 
       if (!connectorId || !provider || connectorId !== provider) {
@@ -584,7 +611,7 @@ export async function resumeApprovedExecution(
           message: "Connector resume blocked: provider must be present and match connectorId.",
           recoverable: false,
         });
-        return { ok: false, error: "unsupported_connector_provider", execution_result: result ?? undefined };
+        return { ok: false, dispatched: false, error: "unsupported_connector_provider", execution_result: result ?? undefined };
       }
 
       if (!capabilityId) {
@@ -593,7 +620,7 @@ export async function resumeApprovedExecution(
           message: "Connector resume blocked: capabilityId is required.",
           recoverable: false,
         });
-        return { ok: false, error: "missing_connector_capability", execution_result: result ?? undefined };
+        return { ok: false, dispatched: false, error: "missing_connector_capability", execution_result: result ?? undefined };
       }
 
       if (!connectionId) {
@@ -602,7 +629,7 @@ export async function resumeApprovedExecution(
           message: "Connector resume blocked: connection/account identifier is required.",
           recoverable: false,
         });
-        return { ok: false, error: "missing_connector_connection", execution_result: result ?? undefined };
+        return { ok: false, dispatched: false, error: "missing_connector_connection", execution_result: result ?? undefined };
       }
 
       const run = await d.runConnector(
@@ -619,7 +646,9 @@ export async function resumeApprovedExecution(
           message: "Connector resume failed: runtime returned an invalid connector result.",
           recoverable: true,
         });
-        return { ok: false, error: "invalid_connector_result", execution_result: result ?? undefined };
+        // The connector runtime WAS invoked; its result (invalid) is what
+        // gets recorded — this is a dispatch, not a pre-dispatch refusal.
+        return { ok: false, dispatched: true, error: "invalid_connector_result", execution_result: result ?? undefined };
       }
 
       const status: ExecutionResult["status"] = run.ok
@@ -637,7 +666,7 @@ export async function resumeApprovedExecution(
         run.ok ? undefined : { code: run.status, message: run.message, recoverable: true },
         run.data,
       );
-      return { ok: run.ok, error: run.ok ? undefined : run.message, execution_result: result ?? undefined };
+      return { ok: run.ok, dispatched: true, error: run.ok ? undefined : run.message, execution_result: result ?? undefined };
     }
 
     // Mason dispatch — payload carries objective + repository.
@@ -677,6 +706,13 @@ export async function resumeApprovedExecution(
       );
       return {
         ok: masonRes.status === "completed",
+        // Dispatched only when the handler's runtime genuinely ran. The
+        // handler reports runtimeInvoked explicitly on every exit: the
+        // snapshot-restore return (runtime never invoked) and the
+        // pre-runtime exits carry false, so those resumes stay pending
+        // and retryable; a run that executed — even one whose composed
+        // headline is blocked — carries true and flips its payload.
+        dispatched: masonRes.diagnostics?.runtimeInvoked === true,
         error: masonRes.status === "completed" ? undefined : masonRes.summary,
         execution_result: result ?? undefined,
       };
@@ -709,6 +745,7 @@ export async function resumeApprovedExecution(
       );
       return {
         ok: outcome === "completed",
+        dispatched: true,
         error: outcome === "completed" ? undefined : outcome,
         execution_result: result ?? undefined,
       };
@@ -720,7 +757,7 @@ export async function resumeApprovedExecution(
       message: `No resumption handler for ${approval.original_agent}/${approval.original_domain}.`,
       recoverable: false,
     });
-    return { ok: false, error: "unsupported_agent", execution_result: result ?? undefined };
+    return { ok: false, dispatched: false, error: "unsupported_agent", execution_result: result ?? undefined };
   } catch (err) {
     const message = err instanceof Error ? err.message : "resume_failed";
     const result = await recordResult(d, userId, companyId, approval, identity, "failed", {
@@ -728,7 +765,10 @@ export async function resumeApprovedExecution(
       message,
       recoverable: true,
     });
-    return { ok: false, error: message, execution_result: result ?? undefined };
+    // A resume that throws before/without its runtime producing a result
+    // (resume_exception — classically, the runtime could not be invoked)
+    // never dispatched: no flip, payload stays pending and retryable.
+    return { ok: false, dispatched: false, error: message, execution_result: result ?? undefined };
   }
 }
 

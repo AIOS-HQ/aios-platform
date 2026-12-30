@@ -119,31 +119,64 @@ export async function runGithubRead(
       if (!Number.isFinite(prNumber) || prNumber <= 0) {
         return { ok: false, error: "pr_number_required" };
       }
-      const branch = typeof params.branch === "string" ? params.branch.trim() : "";
-      if (!branch) return { ok: false, error: "branch_required" };
-      const j = (await gh(userId, `/repos/${repoEnc}/actions/runs?per_page=5`)) as
+      // CI evidence lives on the CHECK-RUNS surface, keyed by the PR's head
+      // SHA — not on workflow runs. Workflow runs carry the *workflow's*
+      // name ("Launch Validation") and no per-job identity, while the
+      // checks the CI policy names ("validate") are jobs, published only as
+      // check runs; and the previous mapping dropped the run ids the CI
+      // normalizer requires, so every observed run was discarded before
+      // classification (Dec 29, 2026: a green "validate" check was
+      // invisible to Mason's CI gate for exactly these two reasons).
+      // Resolve the head SHA from the PR itself (the binding to the PR is
+      // inherent in that read), then fetch that commit's check runs.
+      const pr = (await gh(userId, `/repos/${repoEnc}/pulls/${prNumber}`)) as
+        | { head?: { sha?: string } }
+        | null;
+      const headSha = typeof pr?.head?.sha === "string" && pr.head.sha ? pr.head.sha : null;
+      if (!headSha) return { ok: false, error: "head_sha_unavailable" };
+      const j = (await gh(
+        userId,
+        `/repos/${repoEnc}/commits/${encodeURIComponent(headSha)}/check-runs?per_page=100`,
+      )) as
         | {
-            workflow_runs?: {
+            check_runs?: {
+              id?: number | string;
               name?: string;
               status?: string;
-              conclusion?: string;
+              conclusion?: string | null;
               head_sha?: string;
-              head_branch?: string;
-              pull_requests?: { number?: number }[];
+              started_at?: string;
+              completed_at?: string;
             }[];
           }
         | null;
-      if (!j || !Array.isArray(j.workflow_runs)) return { ok: false, error: "unavailable" };
+      if (!j || !Array.isArray(j.check_runs)) return { ok: false, error: "unavailable" };
       return {
         ok: true,
         data: {
-          runs: j.workflow_runs
-            .filter((r) => r.head_branch === branch && Array.isArray(r.pull_requests) && r.pull_requests.some((p) => p.number === prNumber))
+          runs: j.check_runs
+            // The normalizer refuses any run with neither an id nor a
+            // workflow id; check runs carry no workflow_id, so a run
+            // without an id could never be consumed. Drop it here so an
+            // id-less run is impossible in this client's own output.
+            .filter(
+              (r) =>
+                (typeof r.id === "number" || (typeof r.id === "string" && r.id.length > 0)) &&
+                typeof r.name === "string" &&
+                r.name.length > 0,
+            )
             .map((r) => ({
-            name: r.name,
-            status: r.status,
-            conclusion: r.conclusion,
-            head_sha: r.head_sha,
+              id: r.id,
+              name: r.name,
+              status: r.status,
+              conclusion: r.conclusion ?? null,
+              head_sha: typeof r.head_sha === "string" && r.head_sha ? r.head_sha : headSha,
+              started_at: r.started_at,
+              completed_at: r.completed_at,
+              // The normalizer orders/dedupes by updated_at; check runs
+              // carry started_at/completed_at instead, so project the
+              // freshest real timestamp onto it.
+              updated_at: r.completed_at ?? r.started_at,
             })),
         },
       };

@@ -61,19 +61,40 @@ describe("GitHub Vercel deployment fallback", () => {
     expect(JSON.stringify(result)).not.toContain("github-test-token");
   });
 
-  it("returns sanitized review_build_result runs bound to repo/pr/branch identity", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => response({
-      workflow_runs: [{
-        id: 111,
-        name: "Launch Validation",
-        status: "completed",
-        conclusion: "success",
-        head_sha: "sha-1",
-        head_branch: "mason/runtime-evidence-founder-1",
-        run_started_at: "2026-07-21T05:00:00.000Z",
-        pull_requests: [{ number: 77 }],
-      }],
-    })));
+  it("returns check runs for the PR head SHA in the shape the CI normalizer consumes", async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/pulls/77")) {
+        return response({ head: { sha: "sha-1", ref: "mason/runtime-evidence-founder-1" } });
+      }
+      if (url.includes("/commits/sha-1/check-runs")) {
+        return response({
+          total_count: 2,
+          check_runs: [
+            {
+              id: 9001,
+              name: "validate",
+              status: "completed",
+              conclusion: "success",
+              head_sha: "sha-1",
+              started_at: "2026-07-21T05:00:00.000Z",
+              completed_at: "2026-07-21T05:02:00.000Z",
+            },
+            // No id: the CI normalizer could never consume this run, so
+            // the client must not emit it.
+            {
+              name: "id-less",
+              status: "completed",
+              conclusion: "success",
+              head_sha: "sha-1",
+            },
+          ],
+        });
+      }
+      throw new Error(`unexpected:${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
     const { runGithubRead } = await import("@/lib/integrations/clients/github");
     const result = await runGithubRead("founder-1", "review_build_result", {
       repo: "AIOS-HQ/aios-platform",
@@ -84,16 +105,22 @@ describe("GitHub Vercel deployment fallback", () => {
     expect(result.ok).toBe(true);
     expect(result.data?.runs).toEqual([
       {
-        name: "Launch Validation",
+        id: 9001,
+        name: "validate",
         status: "completed",
         conclusion: "success",
         head_sha: "sha-1",
+        started_at: "2026-07-21T05:00:00.000Z",
+        completed_at: "2026-07-21T05:02:00.000Z",
+        updated_at: "2026-07-21T05:02:00.000Z",
       },
     ]);
+    // The evidence comes from the check-runs surface, never workflow runs.
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/actions/runs"))).toBe(false);
   });
 
   it("fails closed when review_build_result identity is incomplete", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => response({ workflow_runs: [] })));
+    vi.stubGlobal("fetch", vi.fn(async () => response({})));
     const { runGithubRead } = await import("@/lib/integrations/clients/github");
 
     const missingPr = await runGithubRead("founder-1", "review_build_result", {
@@ -103,12 +130,14 @@ describe("GitHub Vercel deployment fallback", () => {
     expect(missingPr.ok).toBe(false);
     expect(missingPr.error).toBe("pr_number_required");
 
-    const missingBranch = await runGithubRead("founder-1", "review_build_result", {
+    // The PR read yields no head SHA → no evidence surface to read → the
+    // read fails closed instead of inventing runs.
+    const missingHeadSha = await runGithubRead("founder-1", "review_build_result", {
       repo: "AIOS-HQ/aios-platform",
       prNumber: 77,
     });
-    expect(missingBranch.ok).toBe(false);
-    expect(missingBranch.error).toBe("branch_required");
+    expect(missingHeadSha.ok).toBe(false);
+    expect(missingHeadSha.error).toBe("head_sha_unavailable");
   });
 
   it("does not treat a generic Vercel status as production deployment proof", async () => {

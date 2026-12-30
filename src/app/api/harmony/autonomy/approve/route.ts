@@ -114,10 +114,14 @@ export async function POST(request: Request) {
   const companyId = await resolvePrimaryCompanyId();
 
   if (decision === "approve") {
-    // Resume while still pending; mark approved only if the runtime confirms.
-    // The payload's final status must reflect the resume outcome: a blocked or
-    // failed resume leaves the payload pending (retryable in the Review Queue)
-    // instead of masquerading as a clean approval.
+    // Resume while still pending; mark approved once the approved work
+    // actually ran (resume.ok || resume.dispatched). A resume that never
+    // dispatched leaves the payload pending (retryable in the Review
+    // Queue) instead of masquerading as a clean approval — but a run that
+    // dispatched and recorded a blocked/failed headline (e.g. Mason
+    // ending escalated at a gate) DID consume the approval, so its
+    // payload flips; keying the flip to the headline status alone left
+    // such payloads pending forever (Dec 29, 2026).
     tracePhase({ phase: "approval_resume_started", correlationId, approvalId, userId: user.id, companyId });
     const resume = await resumeApprovedExecution(user.id, approvalId, companyId);
     tracePhase({
@@ -132,7 +136,7 @@ export async function POST(request: Request) {
       errorMessage: resume.error,
       selectedPath: "approve_resume",
     });
-    if (!resume.ok) {
+    if (!resume.ok && !resume.dispatched) {
       const blocked = resume.execution_result?.status === "blocked" || resume.execution_result?.status === "failed";
       const explicitStatus =
         resume.execution_result?.status === "completed"

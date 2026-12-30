@@ -212,6 +212,8 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
         retrievalStatus: retrieval.status,
         retrievalEntries: retrieval.entries.length,
         retrievalError: retrieval.error,
+        // Pre-runtime exit: the production runtime was never invoked.
+        runtimeInvoked: false,
       },
     };
   }
@@ -579,6 +581,12 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
   };
 
   const result = productionResult as MasonProductionRuntimeResult | null;
+  // Whether the production runtime genuinely ran. The approval-resume
+  // spine reads this to separate "dispatched" from "completed": a result
+  // recorded from a real dispatch flips its approval payload even when
+  // the composed headline status is blocked, while a run that never
+  // invoked the runtime must stay pending and retryable (Dec 29, 2026).
+  const runtimeDiagnostics = { ...diagnostics, runtimeInvoked: result !== null };
   if (!result) {
     // The closed loop short-circuited on a restored terminal snapshot and
     // never invoked the production runtime (a genuinely finished execution
@@ -591,7 +599,7 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
       summary: `Mason production runtime was not invoked: the closed loop restored a ${loop.terminalState} snapshot for this execution and skipped execution. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
       pullRequestUrl: null,
       previewUrl: null,
-      diagnostics,
+      diagnostics: runtimeDiagnostics,
     };
   }
   // Compose the public status from BOTH stages, the way writeJulius
@@ -607,12 +615,12 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
       ...result,
       status: "blocked" as const,
       summary: `${result.summary} The closed loop terminated ${loop.terminalState} after the runtime completed its operations, so this run is recorded as blocked rather than completed. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
-      diagnostics,
+      diagnostics: runtimeDiagnostics,
     };
   }
   return {
     ...result,
     summary: `${result.summary} (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
-    diagnostics,
+    diagnostics: runtimeDiagnostics,
   };
 }

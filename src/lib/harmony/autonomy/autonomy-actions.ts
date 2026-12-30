@@ -148,10 +148,12 @@ export async function approveActionAction(
   }
 
   // Resume the exact saved execution while the payload is still pending; mark it
-  // approved only once the runtime confirms the action ran, so a failed resume
-  // stays retryable in the Review Queue.
+  // approved once the approved work actually ran (resume.ok ||
+  // resume.dispatched), so a resume that never dispatched stays retryable
+  // in the Review Queue while a dispatched run's blocked headline no
+  // longer strands the payload in pending.
   const resume = await resumeApprovedExecution(user.id, approvalId, companyId);
-  if (resume.ok) {
+  if (resume.ok || resume.dispatched) {
     await approveApproval(user.id, approvalId);
   }
 
