@@ -53,8 +53,11 @@ describe("Mason live execution planner", () => {
     expect(plan.operations[0].params).toMatchObject({
       repo: "AIOS-HQ/aios-platform",
       branch: "mason/fix-github-integration",
-      base: "main",
     });
+    // No base was specified in baseInput: the op carries base: undefined so
+    // the GitHub client's getDefaultBranch() fallback engages at execution
+    // (Base + CI gate fix round — previously a hardcoded "main" literal).
+    expect(plan.operations[0].params.base).toBeUndefined();
     expect(plan.operations[1].params).toMatchObject({
       path: "src/lib/example.ts",
       branch: "mason/fix-github-integration",

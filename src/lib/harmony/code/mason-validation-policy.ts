@@ -34,7 +34,9 @@ const POLICIES: readonly MasonValidationRequirementPolicy[] = [
     id: "launch_validation",
     description: "Launch validation must pass",
     aliases: ["launch validation", "launch_validation"],
-    githubChecks: ["launch-validation"],
+    // "validate" is the name of the single job in launch-validation.yml —
+    // the check run GitHub actually publishes for that workflow.
+    githubChecks: ["launch-validation", "validate"],
   },
   {
     id: "vercel",
@@ -109,4 +111,51 @@ export function getGithubCheckAliasesForRequirements(
     for (const check of policy.githubChecks) aliases.add(check);
   }
   return [...aliases];
+}
+
+/**
+ * Aggregate GitHub checks: a single published check run whose job executes
+ * several validation requirements as steps, so the run is the evidence for
+ * each of them.
+ *
+ * COUPLING — READ BEFORE CHANGING: AIOS-HQ/aios-platform's
+ * `.github/workflows/launch-validation.yml` defines ONE job named
+ * `validate` whose steps are Lint, Typecheck, Unit tests, i18n parity and
+ * Build. GitHub publishes one check run per JOB, so on that repository the
+ * five default requirements (lint, typecheck, tests, i18n, build) never
+ * appear as separate check runs — waiting for five separately-named checks
+ * is waiting for evidence that can never exist (Dec 29, 2026: Mason's CI
+ * gate escalated a run whose "validate" check had in fact passed). A
+ * successful "validate" run therefore satisfies each of the five
+ * requirements it literally executes. If that workflow is renamed, split
+ * into per-step jobs, or changes what its steps run, update this mapping
+ * in the same change — the coupling is deliberate and load-bearing.
+ * Requirements not listed here keep their per-name aliases, for
+ * repositories that do publish separate checks.
+ */
+export const MASON_AGGREGATE_GITHUB_CHECKS: readonly {
+  checkName: string;
+  satisfies: readonly MasonValidationRequirementId[];
+}[] = [
+  { checkName: "validate", satisfies: ["lint", "typecheck", "tests", "i18n", "build"] },
+];
+
+/**
+ * For a set of requested requirements, map each aggregate check name to the
+ * required GitHub check aliases it satisfies (only the requested subset).
+ * Consumed by the CI watch binding so classification can credit an
+ * observed aggregate run to the requirements it executes.
+ */
+export function getAggregateGithubCheckSatisfaction(
+  requirements: readonly MasonValidationRequirementId[],
+): Record<string, string[]> {
+  const requested = new Set<MasonValidationRequirementId>(requirements);
+  const satisfaction: Record<string, string[]> = {};
+  for (const aggregate of MASON_AGGREGATE_GITHUB_CHECKS) {
+    const aliases = aggregate.satisfies
+      .filter((id) => requested.has(id))
+      .flatMap((id) => [...resolveMasonValidationPolicy(id).githubChecks]);
+    if (aliases.length > 0) satisfaction[aggregate.checkName] = [...new Set(aliases)];
+  }
+  return satisfaction;
 }

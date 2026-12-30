@@ -54,7 +54,11 @@ describe("Mason execution bridge", () => {
   it("enforces branch and PR boundaries", () => {
     const result = bridge({ founderApproved: true, branchName: "mason/fix-github-integration" });
 
-    expect(result.scopedPlan.baseBranch).toBe("main");
+    // No base was specified: the bridge carries null and the GitHub client
+    // resolves the repository's real default branch at execution time.
+    // (Base + CI gate fix round: the previous hardcoded "main" literal
+    // silently manufactured the wrong base for any other default.)
+    expect(result.scopedPlan.baseBranch).toBeNull();
     expect(result.scopedPlan.branchName).toBe("mason/fix-github-integration");
     expect(result.mutation.branchRequired).toBe(true);
     expect(result.mutation.productionDirectEditAllowed).toBe(false);

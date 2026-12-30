@@ -27,6 +27,7 @@ import type { MasonLiveFileChange } from "@/lib/harmony/code/mason-live-executio
 export interface MasonAuthorshipProposal {
   requestedOutcome: MasonRequestedOutcome;
   branchName: string | null;
+  baseBranch: string | null;
   fileChanges: MasonLiveFileChange[];
   issueTitle: string | null;
   issueBody: string | null;
@@ -52,6 +53,7 @@ const AUTHORSHIP_SYSTEM = [
   '{',
   '  "outcome": "plan_only" | "create_issue" | "create_branch" | "commit_changes" | "open_pull_request",',
   '  "branchName": string | null,',
+  '  "baseBranch": string | null,',
   '  "issueTitle": string | null,',
   '  "issueBody": string | null,',
   '  "issueLabels": string[],',
@@ -63,11 +65,35 @@ const AUTHORSHIP_SYSTEM = [
   "- Keep the change minimal and scoped to the objective: at most 8 files. Never invent files unrelated to the objective.",
   "- fileChanges entries must contain the entire final content of the file at that path.",
   "- branchName: a short kebab-case branch name starting with \"mason/\", or null to use the default.",
+  "- baseBranch: the existing branch the new branch is created from and the pull request targets, ONLY when the objective explicitly names one (for example \"from beta-integration\" or \"against beta-integration\"); otherwise null. Never invent a base branch the objective does not name.",
   "- Only fill issueTitle/issueBody when outcome is \"create_issue\" or an issue is explicitly requested.",
 ].join("\n");
 
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
+}
+
+const BRANCH_REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+
+/**
+ * Conservative validation for a branch reference that came from free text
+ * (an authorship proposal or a parsed objective): a git-plausible name and
+ * nothing else. Anything outside the charset, path-traversal shapes, or
+ * ref-format violations is rejected so free text can never manufacture a
+ * base the caller did not name. Shared with the deterministic objective
+ * parser in mason-action.ts so both channels apply the same bar.
+ */
+export function isValidMasonBranchReference(value: string): boolean {
+  return (
+    value.length > 0 &&
+    value.length <= 200 &&
+    BRANCH_REFERENCE_PATTERN.test(value) &&
+    !value.includes("..") &&
+    !value.includes("//") &&
+    !value.endsWith("/") &&
+    !value.endsWith(".") &&
+    !value.endsWith(".lock")
+  );
 }
 
 /**
@@ -123,6 +149,7 @@ export function parseMasonAuthorshipResponse(text: string): MasonAuthorshipPropo
     return {
       requestedOutcome: "plan_only",
       branchName: null,
+      baseBranch: null,
       fileChanges: [],
       issueTitle: null,
       issueBody: null,
@@ -131,9 +158,11 @@ export function parseMasonAuthorshipResponse(text: string): MasonAuthorshipPropo
   }
 
   const branchName = asString(obj.branchName);
+  const authoredBase = asString(obj.baseBranch)?.trim() ?? null;
   return {
     requestedOutcome: outcome,
     branchName: branchName && branchName.startsWith("mason/") ? branchName : null,
+    baseBranch: authoredBase && isValidMasonBranchReference(authoredBase) ? authoredBase : null,
     fileChanges,
     issueTitle: asString(obj.issueTitle),
     issueBody: asString(obj.issueBody),

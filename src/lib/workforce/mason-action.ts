@@ -23,12 +23,17 @@ import { runGithubRead } from "@/lib/integrations/clients/github";
 import { isRealProviderConfigured } from "@/lib/ai/provider";
 import {
   authorMasonFileChanges,
+  isValidMasonBranchReference,
   type MasonAuthorshipProposal,
 } from "@/lib/workforce/mason-authorship";
 import { retrieveMasonExecutionContext } from "@/lib/julius/mason-retrieval";
-import { getGithubCheckAliasesForRequirements } from "@/lib/harmony/code/mason-validation-policy";
+import {
+  getAggregateGithubCheckSatisfaction,
+  getGithubCheckAliasesForRequirements,
+} from "@/lib/harmony/code/mason-validation-policy";
 import {
   boundedCiPoll,
+  CI_REGISTRATION_GRACE_MS,
   classifyCiEvidenceBinding,
   createCiWatchState,
   normalizeCiObservedChecksFromGithubRuns,
@@ -46,6 +51,38 @@ function parseRepo(repo: string): { owner: string; name: string } | null {
   const normalized = repo.trim().replace(/^https?:\/\/github\.com\//i, "");
   const [owner, name] = normalized.split("/");
   return owner && name ? { owner, name } : null;
+}
+
+const BASE_BRANCH_REFERENCE_PATTERNS: readonly RegExp[] = [
+  /\bbase\s+branch\s+([A-Za-z0-9][A-Za-z0-9._/-]*)/i,
+  /\bfrom\s+([A-Za-z0-9][A-Za-z0-9._/-]*)/i,
+  /\bagainst\s+([A-Za-z0-9][A-Za-z0-9._/-]*)/i,
+  /\binto\s+([A-Za-z0-9][A-Za-z0-9._/-]*)/i,
+];
+
+/**
+ * Deterministic backstop for the base branch: extract an explicitly named
+ * base from the objective's own words ("create … from beta-integration",
+ * "open a pull request against beta-integration", "base branch develop").
+ * Conservative by construction — the candidate must survive the same
+ * branch-reference validation the authorship channel applies, sentence
+ * punctuation is stripped, and two different named bases are ambiguity,
+ * which resolves to null (the repository default), never to a guess. This
+ * runs only when neither the caller nor authorship supplied a base; the
+ * Dec 29 live run proved the need: the branch NAME was extracted from the
+ * work order's sentence while its BASE was dropped, and a hardcoded
+ * fallback silently replaced it.
+ */
+export function parseBaseBranchFromObjective(objective: string): string | null {
+  const found = new Set<string>();
+  for (const pattern of BASE_BRANCH_REFERENCE_PATTERNS) {
+    const match = pattern.exec(objective);
+    const raw = match?.[1];
+    if (!raw) continue;
+    const candidate = raw.replace(/[.,;:!?]+$/, "");
+    if (candidate && isValidMasonBranchReference(candidate)) found.add(candidate);
+  }
+  return found.size === 1 ? [...found][0]! : null;
 }
 
 function mapCiWatchToMasonCiResult(sample: CiWatchSample): MasonCiResult {
@@ -144,7 +181,12 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     executionIdentity: identity,
     requestedOutcome: input.requestedOutcome ?? authored?.requestedOutcome,
     repositoryEvidenceReferences: input.repositoryEvidenceReferences,
-    baseBranch: input.baseBranch,
+    // Base-branch provenance, in precedence order: explicit caller input,
+    // then the authored proposal, then a deterministic parse of the
+    // objective's own words, then null — null flows to the GitHub client,
+    // which resolves the repository's real default branch. Nothing in this
+    // chain may invent a base the work order did not name.
+    baseBranch: input.baseBranch ?? authored?.baseBranch ?? parseBaseBranchFromObjective(input.message),
     branchName: input.branchName ?? authored?.branchName,
     fileChanges: input.fileChanges ?? authored?.fileChanges,
     issueTitle: input.issueTitle ?? authored?.issueTitle,
@@ -253,7 +295,7 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     createCommit: async () => { throw new Error("commit_must_come_from_production_runtime"); },
     pushBranch: async () => { throw new Error("push_must_come_from_production_runtime"); },
     createPullRequest: async () => { throw new Error("pull_request_must_come_from_production_runtime"); },
-    readCiStatus: async ({ attempt }) => {
+    readCiStatus: async ({ attempt, ciPollStartedAt }) => {
       const repoRef = parseRepo(repository);
       if (!repoRef || !productionResult?.pullRequestNumber) {
         return { status: "pending", requiredChecksPassed: false, detail: "missing_pull_request_identity", headSha: null };
@@ -279,6 +321,13 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
         requiredValidationIds: task.validationRequirements,
         requiredChecks,
         requiredCheckAliases: requiredChecks,
+        // The repo's aggregate "validate" job is the observed evidence for
+        // the default requirements it executes as steps (see the policy).
+        aggregateCheckSatisfaction: getAggregateGithubCheckSatisfaction(task.validationRequirements),
+        // Absence is pending only inside the registration grace window
+        // anchored at the loop's CI-stage start; a caller that supplies no
+        // stage start (single-shot reads) keeps the fail-closed default.
+        missingChecksPendingUntilMs: ciPollStartedAt ? ciPollStartedAt + CI_REGISTRATION_GRACE_MS : null,
       };
 
       const watchState = createCiWatchState({
@@ -357,7 +406,13 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
       });
       return observedChecks[0]?.headSha ?? null;
     },
-    sleep: async () => undefined,
+    // Real sleep: the closed loop's CI poll composes its bounded window
+    // (~5 minutes) from these delays. A no-op here collapsed that window
+    // to ~0 seconds and made "CI has not registered yet" indistinguishable
+    // from failure (Dec 29, 2026). Only the CI poll consumes this adapter.
+    sleep: async (ms) => {
+      if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+    },
     evaluateMergeGate: async ({ ci, expectedHeadSha }) => {
       if (!productionResult?.pullRequestNumber) return { ready: false, detail: "missing_pull_request_identity" };
       if (ci.status !== "passed" || !ci.requiredChecksPassed) return { ready: false, detail: ci.detail ?? "required_checks_not_passed" };
@@ -568,6 +623,22 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
       summary: `Mason production runtime was not invoked: the closed loop restored a ${loop.terminalState} snapshot for this execution and skipped execution. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
       pullRequestUrl: null,
       previewUrl: null,
+      diagnostics,
+    };
+  }
+  // Compose the public status from BOTH stages, the way writeJulius
+  // already composes its success flag: the production runtime completing
+  // its operations (branch, commit, PR, reporting) is not the RUN
+  // completing. When the closed loop terminated escalated or failed after
+  // the runtime finished — CI gate never passed, merge gate blocked — the
+  // run is blocked, not completed, and the summary names the loop state so
+  // the audit trail cannot overstate the run (Dec 29, 2026: the spine
+  // recorded "completed" for a run whose ledger ended escalated).
+  if (result.status === "completed" && (loop.terminalState === "escalated" || loop.terminalState === "failed")) {
+    return {
+      ...result,
+      status: "blocked" as const,
+      summary: `${result.summary} The closed loop terminated ${loop.terminalState} after the runtime completed its operations, so this run is recorded as blocked rather than completed. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
       diagnostics,
     };
   }

@@ -264,12 +264,12 @@ export interface ExecutionResult {
 
   // Outcome
   completed_at?: string;
-  result_data?: Record<string, unknown>;
+  result_data?: Record<string, unknown> | null;
   error?: {
     code: string;
     message: string;
     recoverable: boolean;
-  };
+  } | null;
 
   // Audit & retention
   created_at: string;

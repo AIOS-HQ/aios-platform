@@ -34,9 +34,13 @@ export interface MasonRuntimeOperationResult {
 }
 
 export interface MasonGithubRuntimeAdapter {
-  createBranch(input: { repository: string; branch: string; base: string }): Promise<Record<string, unknown>>;
+  // base is optional: when the task names no base branch, the plan carries
+  // none and the GitHub write client resolves the repository's real
+  // default branch (getDefaultBranch) at execution time. Requiring a
+  // string here is what forced the old hardcoded "main" literal upstream.
+  createBranch(input: { repository: string; branch: string; base?: string }): Promise<Record<string, unknown>>;
   commitFile(input: { repository: string; branch: string; path: string; content: string; message: string }): Promise<Record<string, unknown>>;
-  openPullRequest(input: { repository: string; title: string; head: string; base: string; body: string }): Promise<Record<string, unknown>>;
+  openPullRequest(input: { repository: string; title: string; head: string; base?: string; body: string }): Promise<Record<string, unknown>>;
   createIssue(input: { repository: string; title: string; body?: string | null; labels?: string[] | null }): Promise<Record<string, unknown>>;
   closePullRequest?(input: { repository: string; prNumber: number }): Promise<Record<string, unknown>>;
 }
@@ -184,13 +188,13 @@ async function executeOperation(operation: MasonLiveConnectorOperation, adapters
 
     switch (operation.kind) {
       case "github_create_branch":
-        output = await adapters.github.createBranch({ repository: requireString(params, "repo"), branch: requireString(params, "branch"), base: requireString(params, "base") });
+        output = await adapters.github.createBranch({ repository: requireString(params, "repo"), branch: requireString(params, "branch"), base: optionalString(params, "base") ?? undefined });
         break;
       case "github_commit_file":
         output = await adapters.github.commitFile({ repository: requireString(params, "repo"), branch: requireString(params, "branch"), path: requireString(params, "path"), content: requireString(params, "content"), message: requireString(params, "message") });
         break;
       case "github_open_pull_request":
-        output = await adapters.github.openPullRequest({ repository: requireString(params, "repo"), title: requireString(params, "title"), head: requireString(params, "head"), base: requireString(params, "base"), body: requireString(params, "body") });
+        output = await adapters.github.openPullRequest({ repository: requireString(params, "repo"), title: requireString(params, "title"), head: requireString(params, "head"), base: optionalString(params, "base") ?? undefined, body: requireString(params, "body") });
         break;
       case "github_create_issue":
         output = await adapters.github.createIssue({ repository: requireString(params, "repo"), title: requireString(params, "title"), body: optionalString(params, "body"), labels: optionalStringArray(params, "labels") });

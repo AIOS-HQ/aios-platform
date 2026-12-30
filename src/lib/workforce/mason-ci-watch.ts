@@ -57,7 +57,35 @@ export type CiValidationBinding = {
   requiredValidationIds?: string[];
   requiredChecks: string[];
   requiredCheckAliases?: string[];
+  /**
+   * Aggregate observed checks that satisfy required aliases: aggregate
+   * check name → the required aliases its run is evidence for (see
+   * MASON_AGGREGATE_GITHUB_CHECKS in mason-validation-policy.ts — e.g.
+   * the repo's single "validate" job executes the lint/typecheck/tests/
+   * i18n/build requirements as steps, so its run satisfies all five).
+   */
+  aggregateCheckSatisfaction?: Record<string, readonly string[]>;
+  /**
+   * Registration grace deadline (epoch ms): while the current time is
+   * before this deadline, a required check with NO observed run classifies
+   * the sample as pending — CI may simply not have registered the check
+   * yet — instead of failed/missing. After the deadline, absence fails
+   * closed exactly as before. Absent/null means no grace: the historical
+   * single-shot fail-closed behavior. The closed loop supplies this from
+   * its CI-stage start; direct single-sample callers omit it.
+   */
+  missingChecksPendingUntilMs?: number | null;
 };
+
+/**
+ * How long after a CI stage starts an unobserved required check is treated
+ * as "not registered yet" (pending) rather than missing. The repository's
+ * validate job started ~9s after PR creation in the Dec 29 live run and
+ * took ~2 minutes; four minutes of grace inside the loop's five-minute
+ * poll window leaves the fail-closed verdict reachable well before the
+ * window closes.
+ */
+export const CI_REGISTRATION_GRACE_MS = 240_000;
 
 export type CiWatchSample = {
   status: CiWatchStatus;
@@ -212,12 +240,26 @@ function classifyRequiredChecks(
   requiredChecks: string[],
   observedChecks: CiObservedCheck[],
   expectedHeadSha?: string | null,
+  aggregateCheckSatisfaction?: Record<string, readonly string[]>,
 ): CiRequiredCheckClassification[] {
   const observedByName = new Map<string, CiObservedCheck>();
   for (const check of observedChecks) observedByName.set(check.name, check);
 
+  // An aggregate run (e.g. the single "validate" job) is the observed
+  // evidence for every required alias it satisfies; credit it when no
+  // per-name run exists.
+  const aggregateFor = (name: string): CiObservedCheck | undefined => {
+    if (!aggregateCheckSatisfaction) return undefined;
+    for (const [aggregateName, aliases] of Object.entries(aggregateCheckSatisfaction)) {
+      if (!aliases.includes(name)) continue;
+      const aggregate = observedByName.get(aggregateName);
+      if (aggregate) return aggregate;
+    }
+    return undefined;
+  };
+
   return requiredChecks.map((name) => {
-    const observed = observedByName.get(name);
+    const observed = observedByName.get(name) ?? aggregateFor(name);
     if (!observed) return { name, status: "missing", observed: null, detail: "required_checks_missing" };
     if (expectedHeadSha && observed.headSha && observed.headSha !== expectedHeadSha) {
       return { name, status: "stale", observed, detail: "required_check_stale" };
@@ -278,11 +320,32 @@ export function classifyCiEvidenceBinding(
     return { ...sample, status: "ambiguous_workflow_source", requiredChecksPassed: false, detail: "ambiguous_workflow_source" };
   }
 
-  const classifications = classifyRequiredChecks(binding.requiredChecks, observedChecks, binding.expectedHeadSha ?? null);
+  const classifications = classifyRequiredChecks(
+    binding.requiredChecks,
+    observedChecks,
+    binding.expectedHeadSha ?? null,
+    binding.aggregateCheckSatisfaction,
+  );
   const observedHeadSha = sample.headSha ?? observedChecks[0]?.headSha ?? null;
 
   if (classifications.some((entry) => entry.status === "missing")) {
-    return { ...sample, status: "failed", requiredChecksPassed: false, detail: "required_checks_missing", checkClassifications: classifications, headSha: observedHeadSha };
+    // An OBSERVED failure is decisive — registration grace can never
+    // rehabilitate a check that exists and failed, so it outranks the
+    // missing branch below.
+    const decisiveFailure = classifications.some(
+      (entry) => entry.status === "failed" || entry.status === "ambiguous" || entry.status === "unrecognized",
+    );
+    if (!decisiveFailure) {
+      // Absence is not yet failure while CI may still be registering the
+      // check: inside the grace window the sample is pending and polling
+      // continues; after it, absence fails closed as it always has.
+      const withinGrace =
+        binding.missingChecksPendingUntilMs != null && Date.now() < binding.missingChecksPendingUntilMs;
+      if (withinGrace) {
+        return { ...sample, status: "pending", requiredChecksPassed: false, detail: "required_checks_pending", checkClassifications: classifications, headSha: observedHeadSha };
+      }
+      return { ...sample, status: "failed", requiredChecksPassed: false, detail: "required_checks_missing", checkClassifications: classifications, headSha: observedHeadSha };
+    }
   }
 
   if (classifications.some((entry) => entry.status === "failed" || entry.status === "ambiguous" || entry.status === "unrecognized")) {

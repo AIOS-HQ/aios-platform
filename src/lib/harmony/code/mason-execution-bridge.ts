@@ -48,7 +48,7 @@ export interface MasonExecutionBridge {
   scopedPlan: {
     objective: string;
     repository: string;
-    baseBranch: string;
+    baseBranch: string | null;
     branchName: string;
     engineeringPromptRoutesToMason: boolean;
     steps: string[];
@@ -139,7 +139,9 @@ export function createMasonExecutionBridge(input: MasonExecutionBridgeRequest): 
     ? true
     : masonOwnsEngineeringTask(input.objective);
   const accessAllowed = input.requesterRole === "founder";
-  const baseBranch = input.baseBranch?.trim() || "main";
+  // Null when unspecified: the GitHub client resolves the repository's
+  // real default branch at execution time (see the contract builder).
+  const baseBranch = input.baseBranch?.trim() || null;
   const branchName = input.branchName?.trim() || defaultBranchName(input.objective);
   const runtimePlan = input.runtimePlan ?? createMasonNativeRuntimePlan({
     objective: input.objective,

@@ -74,11 +74,17 @@ describe("Mason runtime executor", () => {
       "harmony_report_outcome",
       "activity_record",
     ]);
-    expect(runtimeAdapters.github.createBranch).toHaveBeenCalledWith({
-      repository: "AIOS-HQ/aios-platform",
-      branch: "mason/fix-runtime",
-      base: "main",
-    });
+    // baseInput names no base branch: the adapter receives base: undefined
+    // and the GitHub write client resolves the repo's real default branch
+    // at execution time (Base + CI gate fix round — previously the plan
+    // manufactured a hardcoded "main" here).
+    expect(runtimeAdapters.github.createBranch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repository: "AIOS-HQ/aios-platform",
+        branch: "mason/fix-runtime",
+      }),
+    );
+    expect(vi.mocked(runtimeAdapters.github.createBranch).mock.calls[0]?.[0].base).toBeUndefined();
     expect(runtimeAdapters.github.commitFile).toHaveBeenCalledWith({
       repository: "AIOS-HQ/aios-platform",
       branch: "mason/fix-runtime",

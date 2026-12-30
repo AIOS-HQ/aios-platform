@@ -44,7 +44,7 @@ export interface MasonEngineeringTaskContract {
   };
   executionIdentity: MasonExecutionIdentity;
   runtimeRequest: {
-    baseBranch: string;
+    baseBranch: string | null;
     branchName: string;
     fileChanges: MasonLiveFileChange[];
     openPullRequest: boolean;
@@ -134,7 +134,11 @@ export function createMasonEngineeringTaskContract(input: {
     },
     executionIdentity: input.executionIdentity,
     runtimeRequest: {
-      baseBranch: input.baseBranch?.trim() || "main",
+      // No base specified means NO base: the GitHub client's own
+      // getDefaultBranch() lookup supplies the repository's real default
+      // at execution time. A hardcoded literal here ("main") silently
+      // manufactured the wrong base for any repo whose default differs.
+      baseBranch: input.baseBranch?.trim() || null,
       branchName,
       fileChanges,
       openPullRequest: requestedOutcome === "open_pull_request",

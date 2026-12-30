@@ -126,9 +126,16 @@ describe("recordExecutionResult supersedes the prior row for an execution (fix 2
     expect(second?.status).toBe("completed");
     expect(harness.store.size).toBe(1);
 
+    // Base + CI gate + audit fix round: the superseding write carries the
+    // cleared error as an explicit null in the upsert payload. The real
+    // Supabase client serializes with JSON.stringify, which drops
+    // undefined keys — an omitted error column would leave the prior
+    // attempt's error in place on conflict (the Dec 29 stale-error row).
+    expect(harness.upsertCalls[1]?.row.error).toBeNull();
+
     const stored = await findExecutionResultByExecutionId("user-1", "company-1", "exec-supersede-1");
     expect(stored?.status).toBe("completed");
-    expect(stored?.error).toBeUndefined();
+    expect(stored?.error).toBeNull();
     expect(stored?.result_data).toEqual({ summary: "PR opened" });
   });
 });

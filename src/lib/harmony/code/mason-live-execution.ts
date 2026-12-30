@@ -375,9 +375,9 @@ export function createMasonLiveExecutionPlan(input: MasonLiveExecutionPlanInput)
         params: {
           repo: bridge.scopedPlan.repository,
           branch: bridge.scopedPlan.branchName,
-          base: bridge.scopedPlan.baseBranch,
+          base: bridge.scopedPlan.baseBranch ?? undefined,
         },
-        summary: `Create branch ${bridge.scopedPlan.branchName} from ${bridge.scopedPlan.baseBranch}.`,
+        summary: `Create branch ${bridge.scopedPlan.branchName} from ${bridge.scopedPlan.baseBranch ?? "the repository default branch"}.`,
       },
       ...reportingOperations({ bridge, summary, executionIdentity: input.executionIdentity }),
     ];
@@ -411,7 +411,7 @@ export function createMasonLiveExecutionPlan(input: MasonLiveExecutionPlanInput)
       params: {
         repo: bridge.scopedPlan.repository,
         branch: bridge.scopedPlan.branchName,
-        base: bridge.scopedPlan.baseBranch,
+        base: bridge.scopedPlan.baseBranch ?? undefined,
       },
       summary: `Create scoped execution branch ${bridge.scopedPlan.branchName}.`,
     },
@@ -455,7 +455,7 @@ export function createMasonLiveExecutionPlan(input: MasonLiveExecutionPlanInput)
         repo: bridge.scopedPlan.repository,
         title: bridge.pullRequest.title,
         head: bridge.scopedPlan.branchName,
-        base: bridge.scopedPlan.baseBranch,
+        base: bridge.scopedPlan.baseBranch ?? undefined,
         body,
       },
       summary: "Open a PR with summary, risks, validation request, and Founder approval boundary.",

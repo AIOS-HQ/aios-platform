@@ -162,7 +162,7 @@ export type MasonClosedLoopAdapters = {
   createCommit: (input: MasonClosedLoopInput) => Promise<{ commitSha: string }>;
   pushBranch: (input: MasonClosedLoopInput) => Promise<{ branch: string }>;
   createPullRequest: (input: MasonClosedLoopInput) => Promise<{ prNumber: number }>;
-  readCiStatus: (input: MasonClosedLoopInput & { attempt: number }) => Promise<MasonCiResult>;
+  readCiStatus: (input: MasonClosedLoopInput & { attempt: number; ciPollStartedAt?: number }) => Promise<MasonCiResult>;
   decideRemediation: (input: MasonClosedLoopInput & { attempt: number; ci: MasonCiResult }) => Promise<{ run: boolean; detail?: string }>;
   runRemediation: (input: MasonClosedLoopInput & { attempt: number }) => Promise<{ ok: boolean; detail?: string }>;
   hasRemediationChanges?: (input: MasonClosedLoopInput & { attempt: number }) => Promise<boolean>;
@@ -463,10 +463,18 @@ export async function runMasonClosedLoopExecution(
   let ci: MasonCiResult = { status: "pending" };
   while (true) {
     await transition("ci_pending");
-    const maxPollAttempts = 5;
-    const pollDelayMs = 10;
+    // Real time, bounded: CI needs minutes to register and run (the repo's
+    // validate job took ~2 minutes in the Dec 29 live run). The previous
+    // composition — 5 attempts × 10 ms with a no-op sleep — sampled for
+    // effectively zero seconds and converted "not registered yet" into a
+    // failure verdict. The stage start is handed to the adapter so its
+    // classification can treat absence as pending inside the registration
+    // grace window (CI_REGISTRATION_GRACE_MS, shorter than this window)
+    // and fail closed after it.
+    const maxPollAttempts = 24;
+    const pollDelayMs = 15_000;
     const backoffFactor = 1;
-    const timeoutMs = 10_000;
+    const timeoutMs = 300_000;
     const startedAt = Date.now();
     let pollAttempt = 0;
 
@@ -474,7 +482,7 @@ export async function runMasonClosedLoopExecution(
       pollAttempt += 1;
       ciPollAttempts += 1;
       try {
-        ci = await adapters.readCiStatus({ ...input, attempt: ciAttempts + 1 });
+        ci = await adapters.readCiStatus({ ...input, attempt: ciAttempts + 1, ciPollStartedAt: startedAt });
       } catch {
         ci = { status: "failed", requiredChecksPassed: false, detail: "ci_evidence_fetch_failed" };
       }

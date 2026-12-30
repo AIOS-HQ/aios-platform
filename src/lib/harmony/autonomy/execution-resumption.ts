@@ -60,6 +60,7 @@ export interface ResumeDeps {
     summary: string;
     pullRequestUrl: string | null;
     previewUrl: string | null;
+    diagnostics?: Record<string, unknown> & { closedLoopTerminalState?: string | null };
   }>;
   runWorkItem: (
     userId: string,
@@ -451,8 +452,14 @@ async function recordResult(
     approval_id: approval.approval_id,
     founder_approved_at: rejected ? undefined : now.toISOString(),
     completed_at: status === "completed" ? now.toISOString() : undefined,
-    result_data: resultData,
-    error,
+    // Explicit nulls, never undefined: the recording layer serializes with
+    // JSON.stringify, which DROPS undefined-valued keys — on the upsert
+    // that supersedes a prior row for the same execution, a dropped key
+    // leaves the stale column untouched (Dec 29, 2026: a completed row
+    // kept the previous attempt's resume_exception error). A superseding
+    // record must supersede every field, including the cleared ones.
+    result_data: resultData ?? null,
+    error: error ?? null,
     created_at: now.toISOString(),
     expires_at: ninetyDaysFrom(now),
     emitted_to: ["activity_feed", "review_queue"],
@@ -658,7 +665,15 @@ export async function resumeApprovedExecution(
         masonRes.status === "completed"
           ? undefined
           : { code: masonRes.status, message: masonRes.summary, recoverable: true },
-        { summary: masonRes.summary, pullRequestUrl: masonRes.pullRequestUrl, previewUrl: masonRes.previewUrl },
+        {
+          summary: masonRes.summary,
+          pullRequestUrl: masonRes.pullRequestUrl,
+          previewUrl: masonRes.previewUrl,
+          // The loop's own terminal verdict rides in the audit row: the
+          // headline status alone once recorded "completed" for a run
+          // whose ledger ended escalated (Dec 29, 2026).
+          closedLoopTerminalState: masonRes.diagnostics?.closedLoopTerminalState ?? null,
+        },
       );
       return {
         ok: masonRes.status === "completed",

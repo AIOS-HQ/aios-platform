@@ -350,11 +350,17 @@ export async function recordExecutionResult(
         action: result.action,
         status: result.status,
         required_approval: result.required_approval,
-        approval_id: result.approval_id,
-        founder_approved_at: result.founder_approved_at,
-        completed_at: result.completed_at,
-        result_data: result.result_data,
-        error: result.error,
+        approval_id: result.approval_id ?? null,
+        // Clearable columns are written as explicit nulls: the Supabase
+        // client serializes with JSON.stringify, which drops undefined
+        // values from the payload, and an upsert that omits a column
+        // leaves the superseded row's value in place (Dec 29, 2026: a
+        // completed row kept a prior attempt's error). Nulls make a
+        // superseding record supersede in full.
+        founder_approved_at: result.founder_approved_at ?? null,
+        completed_at: result.completed_at ?? null,
+        result_data: result.result_data ?? null,
+        error: result.error ?? null,
         created_at: result.created_at,
         expires_at: result.expires_at,
         emitted_to: result.emitted_to,
