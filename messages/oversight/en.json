@@ -85,6 +85,17 @@
       "blocked": "{count} blocked",
       "manage": "View work"
     },
+    "mason": {
+      "title": "Mason — engineering runs",
+      "running": "{count} running",
+      "waiting": "{count} waiting on you",
+      "finished": "{count} finished",
+      "evidenceIncomplete": "{count} evidence incomplete",
+      "runWaiting": "Waiting on you",
+      "runFinished": "Finished",
+      "runEvidenceIncomplete": "Evidence incomplete",
+      "runRunning": "Running"
+    },
     "actor": {
       "founder": "You",
       "agent": "Specialist",

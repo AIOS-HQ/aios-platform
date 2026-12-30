@@ -1,4 +1,5 @@
 import type { MasonProductionRuntimeResult } from "@/lib/harmony/code/mason-production-runtime";
+import { classifyMasonTransientError } from "@/lib/workforce/mason-transient-retry";
 
 export type MasonClosedLoopState =
   | "objective_received"
@@ -192,7 +193,16 @@ export type MasonClosedLoopAdapters = {
    * kill-switch assertion. A refusal ends the run with the refusal
    * reason recorded as the terminal step's ledger detail.
    */
-  checkExecutionAllowed?: (input: MasonClosedLoopInput & { checkpoint: "execution_started" | "correction_attempt" | "remediation_attempt"; attempt: number }) => Promise<{ allowed: boolean; reason?: string }>;
+  checkExecutionAllowed?: (input: MasonClosedLoopInput & { checkpoint: "execution_started" | "correction_attempt" | "remediation_attempt" | "execution_retry"; attempt: number }) => Promise<{ allowed: boolean; reason?: string }>;
+  /**
+   * Transient execution retry record (Round 18, design §1.3): the loop
+   * reports the retry's phases here so the composition can write them to
+   * the execution ledger. Optional: compositions that do not supply it
+   * still retry (the behavior is the loop's), they just record nothing
+   * extra. Implementations must not throw — the loop also guards the
+   * call, so a lost record can never abort a governed run.
+   */
+  recordTransientRetry?: (input: MasonClosedLoopInput & { attempt: number; kind: string; phase: "attempt" | "succeeded" | "failed" }) => Promise<void>;
   writeJulius: (input: MasonClosedLoopInput & { terminalState: MasonTerminalState; report: MasonFinalReport }) => Promise<void>;
   appendLedger: (input: MasonClosedLoopInput & { state: MasonClosedLoopState; detail?: string }) => Promise<void>;
   buildFinalReport: (input: MasonClosedLoopInput & { terminalState: MasonTerminalState; states: MasonClosedLoopStepRecord[]; validationAttempts: number; ciAttempts: number; ciPassed: boolean; merged: boolean; unresolvedGate: boolean }) => Promise<MasonFinalReport>;
@@ -385,7 +395,63 @@ export async function runMasonClosedLoopExecution(
       return { executionId: input.executionId, correlationId: input.correlationId, terminalState: "failed", states, report };
     }
   }
-  const runtimeExecution = await adapters.runExecution({ ...input, plan });
+  // Transient execution retry (Round 18, design §1.3): if the runtime
+  // invocation itself throws — an adapter/transport failure of the
+  // Dec 29 class, not a returned verdict — it is retried exactly once
+  // when the error classifies as transient (network, 5xx, rate limit,
+  // timeout). A policy refusal or protected-path block never classifies
+  // transient, and a returned blocked/failed result is a verdict, not
+  // an operation failure: neither is retried. The retry passes the
+  // kill-switch checkpoint like any execution step, and its phases are
+  // recorded through the composition's ledger adapter. A second throw
+  // stands as the run's failure, exactly as a first throw does today.
+  let runtimeExecution: Awaited<ReturnType<MasonClosedLoopAdapters["runExecution"]>>;
+  try {
+    runtimeExecution = await adapters.runExecution({ ...input, plan });
+  } catch (error) {
+    const classification = classifyMasonTransientError(error);
+    if (!classification.transient) throw error;
+    if (adapters.checkExecutionAllowed) {
+      const gate = await adapters.checkExecutionAllowed({ ...input, checkpoint: "execution_retry", attempt: 1 });
+      if (!gate.allowed) {
+        const reason = gate.reason ?? "workforce_kill_switch_engaged";
+        await transition("failed", reason);
+        await transition("completed");
+        const report = await adapters.buildFinalReport({
+          ...input,
+          terminalState: "failed",
+          states,
+          validationAttempts,
+          ciAttempts,
+          ciPassed,
+          merged,
+          unresolvedGate: true,
+        });
+        await adapters.writeJulius({ ...input, terminalState: "failed", report });
+        return { executionId: input.executionId, correlationId: input.correlationId, terminalState: "failed", states, report };
+      }
+    }
+    if (adapters.recordTransientRetry) {
+      await adapters
+        .recordTransientRetry({ ...input, attempt: 1, kind: classification.kind, phase: "attempt" })
+        .catch(() => undefined);
+    }
+    try {
+      runtimeExecution = await adapters.runExecution({ ...input, plan });
+    } catch (retryError) {
+      if (adapters.recordTransientRetry) {
+        await adapters
+          .recordTransientRetry({ ...input, attempt: 1, kind: classification.kind, phase: "failed" })
+          .catch(() => undefined);
+      }
+      throw retryError;
+    }
+    if (adapters.recordTransientRetry) {
+      await adapters
+        .recordTransientRetry({ ...input, attempt: 1, kind: classification.kind, phase: "succeeded" })
+        .catch(() => undefined);
+    }
+  }
   const productionExecution = "status" in runtimeExecution ? runtimeExecution : null;
 
   if (productionExecution?.status === "blocked") {

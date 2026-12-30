@@ -8,6 +8,7 @@ import {
   Bot,
   Eye,
   Gauge,
+  Hammer,
   ListTodo,
   MessageSquare,
   Plane,
@@ -308,6 +309,51 @@ export default async function OversightPage() {
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
             </Button>
+          </CardContent>
+        </Card>
+
+        {/* Mason autonomous runs (Round 18): derived from the execution
+            ledger — running now, waiting on the Founder (approval pause
+            or the merge gate), finished, and evidence-incomplete runs
+            flagged rather than passed silently. */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Hammer className="size-4 text-primary" aria-hidden="true" />
+              {t("mason.title")}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="outline">{t("mason.running", { count: s.mason.running })}</Badge>
+              {s.mason.waitingOnFounder > 0 && (
+                <Badge variant="warning">{t("mason.waiting", { count: s.mason.waitingOnFounder })}</Badge>
+              )}
+              <Badge variant="secondary">{t("mason.finished", { count: s.mason.finished })}</Badge>
+              {s.mason.evidenceIncomplete > 0 && (
+                <Badge variant="destructive">
+                  {t("mason.evidenceIncomplete", { count: s.mason.evidenceIncomplete })}
+                </Badge>
+              )}
+            </div>
+            {s.mason.runs.length > 0 && (
+              <ul className="space-y-1 text-sm text-muted-foreground">
+                {s.mason.runs.map((run) => (
+                  <li key={run.executionId} className="flex items-center justify-between gap-2">
+                    <span className="truncate font-mono text-xs">{run.executionId}</span>
+                    <span>
+                      {run.waitingOnFounder
+                        ? t("mason.runWaiting")
+                        : run.finished
+                          ? run.evidenceComplete === false
+                            ? t("mason.runEvidenceIncomplete")
+                            : t("mason.runFinished")
+                          : t("mason.runRunning")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
 

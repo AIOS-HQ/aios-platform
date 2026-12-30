@@ -85,6 +85,17 @@
       "blocked": "{count} bloqueadas",
       "manage": "Ver trabajo"
     },
+    "mason": {
+      "title": "Mason — ejecuciones de ingeniería",
+      "running": "{count} en curso",
+      "waiting": "{count} esperando por ti",
+      "finished": "{count} finalizadas",
+      "evidenceIncomplete": "{count} con evidencia incompleta",
+      "runWaiting": "Esperando por ti",
+      "runFinished": "Finalizada",
+      "runEvidenceIncomplete": "Evidencia incompleta",
+      "runRunning": "En curso"
+    },
     "actor": {
       "founder": "Tú",
       "agent": "Especialista",

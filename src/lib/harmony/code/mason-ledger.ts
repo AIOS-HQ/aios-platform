@@ -99,6 +99,8 @@ const SAFE_METADATA_ALLOWLIST = new Set([
   "evidenceTimestamp",
   "executionId",
   "failedWithoutRemediation",
+  "evidenceComplete",
+  "missingLedgerStages",
 ]);
 
 function sanitizeMetadata(metadata?: Record<string, unknown>): Record<string, unknown> {

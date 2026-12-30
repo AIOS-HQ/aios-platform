@@ -10,6 +10,11 @@ import { listAllAgents } from "@/lib/data/os/agents";
 import { listActivity } from "@/lib/data/os/activity";
 import { getAutonomyState, type AutonomyMode } from "@/lib/workforce/autonomy";
 import { buildHarmonyReflection, type HarmonyReflection } from "@/lib/harmony/reflection";
+import { listMasonCompanyHistory } from "@/lib/harmony/code/mason-ledger";
+import {
+  summarizeMasonLedgerRuns,
+  type MasonLedgerRunSummary,
+} from "@/lib/harmony/code/mason-ledger-completeness";
 import type { ChannelKind } from "@/types/database";
 
 /**
@@ -59,6 +64,8 @@ export interface OversightSnapshot {
   approvals: { pending: number; highRisk: number };
   work: { inProgress: number; pending: number; blocked: number; delegations: number };
   workforce: { total: number; active: number; paused: number };
+  /** Mason autonomous runs, derived from the execution ledger (Round 18). */
+  mason: MasonLedgerRunSummary;
   automations: { mode: AutonomyMode; killSwitch: boolean; lockdown: boolean; active: boolean };
   escalations: OversightEscalation[];
   recentActions: OversightAction[];
@@ -164,6 +171,25 @@ export async function getOversightSnapshot(
     }
   }
 
+  // Mason autonomous runs (Round 18): computed from the execution
+  // ledger — the same records the handler's completeness check reads —
+  // never from Mason's own narrative. A ledger read failure degrades to
+  // an empty section; it must never break the Founder's Oversight.
+  let mason: MasonLedgerRunSummary = {
+    running: 0,
+    waitingOnFounder: 0,
+    finished: 0,
+    evidenceIncomplete: 0,
+    runs: [],
+  };
+  if (companyId) {
+    try {
+      mason = summarizeMasonLedgerRuns(await listMasonCompanyHistory({ userId, companyId }));
+    } catch {
+      // Keep the empty section: no counts are claimed without records.
+    }
+  }
+
   const needsAttention =
     escalations.length > 0 || totalPendingApprovals > 0 || awaiting.length > 0;
   const tone: OversightTone = needsAttention
@@ -180,6 +206,7 @@ export async function getOversightSnapshot(
     approvals: { pending: totalPendingApprovals, highRisk: totalHighRiskApprovals },
     work: { inProgress: inProgress.length, pending: pendingWork, blocked: blocked.length, delegations },
     workforce: { total: agents.length, active: activeAgents, paused: pausedAgents },
+    mason,
     automations: {
       mode: autonomy.global.mode,
       killSwitch: autonomy.global.kill_switch,

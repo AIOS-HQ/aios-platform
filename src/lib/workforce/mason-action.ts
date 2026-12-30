@@ -14,6 +14,10 @@ import {
   listMasonExecutionTimeline,
 } from "@/lib/harmony/code/mason-ledger";
 import {
+  evaluateMasonLedgerCompleteness,
+  type MasonLedgerCompleteness,
+} from "@/lib/harmony/code/mason-ledger-completeness";
+import {
   runMasonProductionRuntime,
   type MasonProductionRuntimeResult,
 } from "@/lib/harmony/code/mason-production-runtime";
@@ -346,15 +350,16 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     return observedChecks[0]?.headSha ?? null;
   };
 
-  // Self-repair (Round 17, dormant): the real correction/remediation
-  // machinery behind the loop's four adapters. It changes no budget —
-  // the loop config below still passes 0/0, so the loop escalates
-  // before any of this is invoked, exactly as it did with the stubs.
-  // When a future round raises the budgets, a failing gate will flow:
-  // diagnose from the bound check-run evidence → classify (no-progress
-  // / environment / pre-existing / flaky / own defect) → authorship
-  // correction committed onto the same branch (protected-path diffs
-  // refused) → the loop re-watches the gate on the new head.
+  // Self-repair (Round 17, made live by Round 18): the real
+  // correction/remediation machinery behind the loop's four adapters.
+  // The loop config below passes the Founder's locked budgets (3
+  // validation corrections + 3 CI remediations, Decision 2), so a
+  // failing gate now flows: diagnose from the bound check-run evidence
+  // → classify (no-progress / environment / pre-existing / flaky / own
+  // defect) → authorship correction committed onto the same branch
+  // (protected-path diffs refused) → the loop re-watches the gate on
+  // the new head. The no-progress rule stops a cycle sooner than the
+  // budget when a correction does not change the failure.
   const selfRepair = createMasonSelfRepair({
     objective: task.objective,
     resolveTarget: () => {
@@ -515,6 +520,51 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
         gate,
       });
       return { allowed: false, reason: gate.reason };
+    },
+    // Transient execution retry record (Round 18): the loop reports
+    // the retry's phases; each becomes a ledger event in its own key
+    // namespace (the closed-loop key builder cannot discriminate these
+    // events — its only discriminator is an attempt counter embedded in
+    // the detail). Log-and-continue, like every audit write here.
+    recordTransientRetry: async ({ attempt, kind, phase }) => {
+      try {
+        const appended = await appendMasonLedgerEvent({
+          executionId: identity.executionId,
+          userId: input.userId,
+          companyId,
+          eventType: phase === "failed" ? "connector_operation_failed" : "connector_operation_completed",
+          runtimeState: "execution_started",
+          operationType: "mason_transient_retry",
+          resultStatus: phase === "failed" ? "failed" : "ok",
+          failureClassification: phase === "succeeded" ? null : kind,
+          summary:
+            phase === "attempt"
+              ? `Execution operation failed transiently (${kind}); retrying once.`
+              : phase === "succeeded"
+                ? `Transient execution retry succeeded (${kind}).`
+                : `Transient execution retry failed (${kind}); the failure stands.`,
+          metadata: { state: "execution_started", correlationId: identity.correlationId, taskVersion: task.version },
+          idempotencyKey: buildMasonLedgerIdempotencyKey(
+            identity.executionId,
+            "transient_retry",
+            `attempt_${attempt}`,
+            kind,
+            phase,
+          ),
+        });
+        if (!appended) {
+          console.error(
+            `[mason-action] transient retry ledger append failed (${phase}) for execution ${identity.executionId}; continuing`,
+          );
+        }
+      } catch (error) {
+        if (!isNextRequestScopeError(error)) {
+          console.error(
+            `[mason-action] transient retry ledger append threw (${phase}) for execution ${identity.executionId}; continuing`,
+            error,
+          );
+        }
+      }
     },
     retrieveContext: async () => ({ found: retrieval.status === "found", status: retrieval.status }),
     createPlan: async () => ({
@@ -818,8 +868,92 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
       resumeApproved: approved,
     },
     adapters,
-    { maxValidationCorrectionAttempts: 0, maxCiRemediationAttempts: 0 },
+    // Round 18: the Founder's locked correction budgets (Decision 2) —
+    // 3 validation corrections and 3 CI remediations, live since the
+    // autonomy raise. The no-progress rule inside the self-repair
+    // adapters still stops a cycle sooner when a correction does not
+    // change the failure's fingerprint.
+    { maxValidationCorrectionAttempts: 3, maxCiRemediationAttempts: 3 },
   );
+
+  // Ledger completeness check (Round 18, design §1.5): the compensating
+  // control for the ledger's log-and-continue writes. The expected
+  // sequence for this run (intake → policy → execution → CI → terminal
+  // record) is verified against the actual ledger rows; a gap flags the
+  // run evidence-incomplete in the diagnostics — and therefore in
+  // Oversight, which derives the same verdict from the same records —
+  // instead of letting it pass silently as a clean success. The verdict
+  // itself is written back as a reporting event AFTER the read, so the
+  // check never sees its own record.
+  let ledgerCompleteness: MasonLedgerCompleteness | null = null;
+  try {
+    const timeline = await listMasonExecutionTimeline({
+      executionId: identity.executionId,
+      companyId,
+      userId: input.userId,
+    });
+    ledgerCompleteness = evaluateMasonLedgerCompleteness(timeline, {
+      runtimeInvoked: productionResult !== null,
+      reachedCi: loop.states.some(
+        (entry) => entry.state === "ci_pending" || entry.state === "ci_passed" || entry.state === "ci_failed",
+      ),
+    });
+  } catch (error) {
+    if (isNextRequestScopeError(error)) {
+      // Outside a request scope the timeline cannot be read (the worker
+      // composition): no verdict is fabricated — the field stays null
+      // and Oversight's derivation from the records still applies.
+      ledgerCompleteness = null;
+    } else {
+      // A failed read means the evidence cannot be verified: flag the
+      // run incomplete rather than passing it silently.
+      console.error(
+        `[mason-action] ledger completeness read failed for execution ${identity.executionId}; flagging evidence incomplete`,
+        error,
+      );
+      ledgerCompleteness = { complete: false, missing: ["terminal"], terminalRecordPresent: false };
+    }
+  }
+  if (ledgerCompleteness) {
+    try {
+      await appendMasonLedgerEvent({
+        executionId: identity.executionId,
+        userId: input.userId,
+        companyId,
+        eventType: "reporting_completed",
+        runtimeState: null,
+        operationType: "mason_ledger_completeness",
+        resultStatus: ledgerCompleteness.complete ? "ok" : "blocked",
+        failureClassification: ledgerCompleteness.complete ? null : "ledger_evidence_incomplete",
+        summary: ledgerCompleteness.complete
+          ? "Ledger completeness check passed: the run's expected event sequence is fully recorded."
+          : `Ledger completeness check: evidence incomplete — missing ${ledgerCompleteness.missing.join(", ")}.`,
+        metadata: {
+          evidenceComplete: ledgerCompleteness.complete,
+          missingLedgerStages: ledgerCompleteness.missing,
+          terminalState: loop.terminalState,
+          correlationId: identity.correlationId,
+          taskVersion: task.version,
+        },
+        idempotencyKey: buildMasonLedgerIdempotencyKey(
+          identity.executionId,
+          "ledger_completeness",
+          ledgerCompleteness.complete ? "complete" : "incomplete",
+        ),
+      });
+    } catch (error) {
+      if (!isNextRequestScopeError(error)) {
+        console.error(
+          `[mason-action] ledger completeness append threw for execution ${identity.executionId}; continuing`,
+          error,
+        );
+      }
+    }
+  }
+  const evidenceIncompleteNote =
+    ledgerCompleteness && !ledgerCompleteness.complete
+      ? ` Ledger completeness: evidence incomplete — missing ${ledgerCompleteness.missing.join(", ")}. This run is flagged evidence-incomplete in Oversight and is not counted as a clean success.`
+      : "";
 
   const diagnostics = {
     executionId: identity.executionId,
@@ -834,6 +968,7 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     riskClassification: task.riskClassification,
     protectedResources: task.protectedResources.map((resource) => ({ kind: resource.kind, path: resource.path })),
     closedLoopTerminalState: loop.terminalState,
+    ledgerCompleteness,
     contextPackageId: engineeringFoundation.contextPackage.contextId,
     ...(killSwitchHaltRef.value ? { killSwitchReason: killSwitchHaltRef.value.reason } : {}),
   };
@@ -855,7 +990,7 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     // different situation. runtimeInvoked stays false: pre-dispatch.
     return {
       status: "blocked" as const,
-      summary: `Mason execution halted by the workforce kill switch: ${killSwitchHalt.reason} (checkpoint: ${killSwitchHalt.checkpoint}). The production runtime was not invoked. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
+      summary: `Mason execution halted by the workforce kill switch: ${killSwitchHalt.reason} (checkpoint: ${killSwitchHalt.checkpoint}). The production runtime was not invoked. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})${evidenceIncompleteNote}`,
       pullRequestUrl: null,
       previewUrl: null,
       diagnostics: runtimeDiagnostics,
@@ -870,7 +1005,7 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     // approval-resume spine — instead of an opaque throw.
     return {
       status: "blocked" as const,
-      summary: `Mason production runtime was not invoked: the closed loop restored a ${loop.terminalState} snapshot for this execution and skipped execution. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
+      summary: `Mason production runtime was not invoked: the closed loop restored a ${loop.terminalState} snapshot for this execution and skipped execution. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})${evidenceIncompleteNote}`,
       pullRequestUrl: null,
       previewUrl: null,
       diagnostics: runtimeDiagnostics,
@@ -888,13 +1023,13 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     return {
       ...result,
       status: "blocked" as const,
-      summary: `${result.summary} The closed loop terminated ${loop.terminalState} after the runtime completed its operations, so this run is recorded as blocked rather than completed. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
+      summary: `${result.summary} The closed loop terminated ${loop.terminalState} after the runtime completed its operations, so this run is recorded as blocked rather than completed. (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})${evidenceIncompleteNote}`,
       diagnostics: runtimeDiagnostics,
     };
   }
   return {
     ...result,
-    summary: `${result.summary} (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})`,
+    summary: `${result.summary} (Julius retrieval: ${retrieval.status}${retrieval.status === "found" ? `, entries=${retrieval.entries.length}` : ""})${evidenceIncompleteNote}`,
     diagnostics: runtimeDiagnostics,
   };
 }

@@ -240,13 +240,31 @@ export function createMasonProductionAdapters(input: MasonProductionRuntimeInput
 }
 
 /**
- * Default Mason autonomy level for the policy-engine gate. Level 0 keeps Mason
- * Founder-gated by default (every action pauses for approval) while still
- * honoring explicit Founder directives that authorize specific actions. An
- * explicit founderApproved input (e.g. from execution-resumption) short-circuits
- * the engine to execute.
+ * Default Mason autonomy level for the policy-engine gate.
+ *
+ * Round 18 (the autonomy raise, Founder decision of Dec 29, 2026): level 3
+ * — AUTONOMOUS. Mason's governed routine actions (branch, commit, PR,
+ * issue — all routine-class in the engine's risk map) execute end-to-end
+ * on a Founder work order and land at the merge gate. The raise is a
+ * level, not a hard-wired "always execute":
+ *  - the per-operation gate keeps classifying every operation;
+ *  - approval-class actions (merge, production deploy) still require
+ *    Founder approval at this level, and destructive actions require it
+ *    at every level — the signature lines hold in the engine as well as
+ *    in the structural bars (performMerge throws; the client refuses
+ *    merges, deploys, and repo deletion outright);
+ *  - a task contract that touches protected paths forces level 0 for
+ *    that evaluation (see mason-engineering-task), so protected work
+ *    pauses for a Founder approval payload exactly as before the raise;
+ *  - an explicit Founder directive remains the highest authority
+ *    (policy-engine Rule 1): a standing directive record for Mason /
+ *    engineering, created through the existing directive surfaces, is
+ *    evaluated ahead of this level on every run, and revoking it is the
+ *    Founder's own lever alongside lowering this level;
+ *  - an explicit founderApproved input (e.g. from execution-resumption)
+ *    short-circuits the engine to execute.
  */
-const MASON_DEFAULT_AUTONOMY_LEVEL = 0 as const;
+export const MASON_DEFAULT_AUTONOMY_LEVEL = 3 as const;
 
 export async function runMasonProductionRuntime(
   input: MasonProductionRuntimeInput,

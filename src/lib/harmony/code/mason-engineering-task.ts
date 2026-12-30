@@ -110,7 +110,15 @@ export function createMasonEngineeringTaskContract(input: {
   const branchName = input.branchName?.trim() || `mason/${input.executionIdentity.correlationId.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(-36) || "engineering-task"}`;
   const riskClassification = riskFor({ protectedResources, requestedOutcome, fileChanges });
   const approvalReasons = [
-    ...(requestedOutcome === "plan_only" ? [] : ["Repository mutation requires existing Founder governance."]),
+    // Round 18 (the autonomy raise): under the standing autonomy level,
+    // ordinary repository mutation no longer requires a per-action
+    // Founder approval — it executes and lands at the merge gate. What
+    // still requires approval, absolutely and regardless of level, is
+    // work that touches protected resources (design §1.2): the parts of
+    // the system that govern Mason and the money.
+    ...(protectedResources.length > 0
+      ? ["Repository mutation touches protected resources and requires Founder approval."]
+      : []),
     ...protectedResources.map((resource) => `${resource.kind}:${resource.path}`),
   ];
 
@@ -128,8 +136,12 @@ export function createMasonEngineeringTaskContract(input: {
       normalizeMasonValidationRequirements(input.validationRequirements),
     ),
     approvalRequirements: {
-      required: requestedOutcome !== "plan_only" || protectedPathApprovalRequired(protectedResources),
-      level: requestedOutcome !== "plan_only" || protectedResources.length > 0 ? ("founder" as const) : null,
+      // Round 18: approval is required exactly when the work touches
+      // protected resources — the protected-path override the autonomy
+      // raise keeps absolute. (Before the raise, every non-plan outcome
+      // required approval; plan_only never mutates and still never does.)
+      required: protectedPathApprovalRequired(protectedResources),
+      level: protectedResources.length > 0 ? ("founder" as const) : null,
       reasons: approvalReasons,
     },
     executionIdentity: input.executionIdentity,

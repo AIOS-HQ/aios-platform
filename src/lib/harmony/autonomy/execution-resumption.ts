@@ -742,6 +742,7 @@ export async function resumeApprovedExecution(
           // headline status alone once recorded "completed" for a run
           // whose ledger ended escalated (Dec 29, 2026).
           closedLoopTerminalState: masonRes.diagnostics?.closedLoopTerminalState ?? null,
+          ledgerCompleteness: masonRes.diagnostics?.ledgerCompleteness ?? null,
         },
       );
       return {

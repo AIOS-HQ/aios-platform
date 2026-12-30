@@ -218,9 +218,12 @@ describe("Round 17 dormancy — budget 0 escalates before any repair adapter run
     expect(world.records).toEqual([]);
   });
 
-  it("production composition stays dormant: budgets 0/0 in mason-action, stubs gone", () => {
+  it("production composition: budgets pinned at the shipped values in mason-action, stubs gone", () => {
     const masonAction = readFileSync("src/lib/workforce/mason-action.ts", "utf8");
-    expect(masonAction).toContain("{ maxValidationCorrectionAttempts: 0, maxCiRemediationAttempts: 0 }");
+    // Round 18 made the budgets live at the Founder's locked numbers
+    // (Decision 2: 3 validation + 3 CI). This pin now guards the exact
+    // shipped values, whatever a future round sets them to.
+    expect(masonAction).toContain("{ maxValidationCorrectionAttempts: 3, maxCiRemediationAttempts: 3 }");
     expect(masonAction).not.toContain("self_repair_not_implemented");
     expect(masonAction).toContain("createMasonSelfRepair");
   });
