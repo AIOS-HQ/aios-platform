@@ -46,6 +46,9 @@ interface MergePrInput extends RepoRef {
   pullNumber: number;
   mergeMethod?: "merge" | "squash" | "rebase";
 }
+interface RerunFailedJobsInput extends RepoRef {
+  runId: string;
+}
 
 function requireToken(token: string | null): string {
   if (!token) throw new Error("Missing GitHub access token");
@@ -111,6 +114,13 @@ export function registerGitHubCapabilities(): void {
         branch: input.branch,
         sha: input.sha,
       },
+    }),
+  );
+  registerCapabilityHandler<RerunFailedJobsInput, unknown>("github", "rerun_failed_jobs", async ({ accessToken, input }) =>
+    githubFetch(requireToken(accessToken), {
+      method: "POST",
+      path: `/repos/${input.owner}/${input.repo}/actions/runs/${input.runId}/rerun-failed-jobs`,
+      body: {},
     }),
   );
 

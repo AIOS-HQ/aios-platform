@@ -40,7 +40,24 @@ export type CiObservedCheck = {
   checkId?: string | null;
   source?: "workflow_run" | "check_run" | "unknown";
   observedAt?: string | null;
+  /**
+   * The check run's details URL (for Actions check runs it embeds the
+   * workflow run id: …/actions/runs/{run_id}/job/{job_id}). Carried so
+   * the self-repair adapters can address the failed jobs for the one
+   * flaky re-run; the classifier itself never reads it.
+   */
+  detailsUrl?: string | null;
 };
+
+/**
+ * Extract the GitHub Actions workflow run id from a check run's
+ * details URL, or null when the URL carries none.
+ */
+export function parseGithubWorkflowRunId(detailsUrl: string | null | undefined): string | null {
+  if (!detailsUrl) return null;
+  const match = /\/actions\/runs\/(\d+)/.exec(detailsUrl);
+  return match?.[1] ?? null;
+}
 
 export type CiRequiredCheckClassification = {
   name: string;
@@ -163,6 +180,7 @@ function toObservedCheck(run: RawGithubRun, defaults: { repository: string; prNu
     workflowId,
     checkId,
     source: "workflow_run",
+    detailsUrl: typeof run.details_url === "string" && run.details_url ? run.details_url : null,
     observedAt:
       typeof run.updated_at === "string"
         ? run.updated_at

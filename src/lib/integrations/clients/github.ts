@@ -43,6 +43,62 @@ async function gh(userId: string, path: string): Promise<unknown | null> {
   }
 }
 
+type GithubCheckRun = {
+  id?: number | string;
+  name?: string;
+  status?: string;
+  conclusion?: string | null;
+  head_sha?: string;
+  started_at?: string;
+  completed_at?: string;
+  details_url?: string;
+};
+
+/**
+ * Fetch one commit's check runs and map them into the run shape the CI
+ * normalizer consumes. Shared by the PR-head read (review_build_result)
+ * and the branch-head read (review_branch_build_result) so both evidence
+ * surfaces are mapped identically — including the details_url the
+ * self-repair adapters parse the workflow run id from for the one
+ * flaky re-run. Returns null when the API read fails.
+ */
+async function fetchCheckRunsForSha(
+  userId: string,
+  repoEnc: string,
+  headSha: string,
+): Promise<Record<string, unknown>[] | null> {
+  const j = (await gh(
+    userId,
+    `/repos/${repoEnc}/commits/${encodeURIComponent(headSha)}/check-runs?per_page=100`,
+  )) as { check_runs?: GithubCheckRun[] } | null;
+  if (!j || !Array.isArray(j.check_runs)) return null;
+  return j.check_runs
+    // The normalizer refuses any run with neither an id nor a
+    // workflow id; check runs carry no workflow_id, so a run
+    // without an id could never be consumed. Drop it here so an
+    // id-less run is impossible in this client's own output.
+    .filter(
+      (r) =>
+        (typeof r.id === "number" || (typeof r.id === "string" && r.id.length > 0)) &&
+        typeof r.name === "string" &&
+        r.name.length > 0,
+    )
+    .map((r) => ({
+      id: r.id,
+      name: r.name,
+      status: r.status,
+      conclusion: r.conclusion ?? null,
+      head_sha: typeof r.head_sha === "string" && r.head_sha ? r.head_sha : headSha,
+      started_at: r.started_at,
+      completed_at: r.completed_at,
+      details_url: typeof r.details_url === "string" && r.details_url ? r.details_url : null,
+      // The normalizer orders/dedupes by updated_at; check runs
+      // carry started_at/completed_at instead, so project the
+      // freshest real timestamp onto it.
+      updated_at: r.completed_at ?? r.started_at,
+    }));
+}
+
 /** Dispatch a GitHub read capability. `params.repo` is "owner/name" where needed. */
 export async function runGithubRead(
   userId: string,
@@ -134,52 +190,37 @@ export async function runGithubRead(
         | null;
       const headSha = typeof pr?.head?.sha === "string" && pr.head.sha ? pr.head.sha : null;
       if (!headSha) return { ok: false, error: "head_sha_unavailable" };
-      const j = (await gh(
+      const runs = await fetchCheckRunsForSha(userId, repoEnc, headSha);
+      if (!runs) return { ok: false, error: "unavailable" };
+      return { ok: true, data: { runs, head_sha: headSha } };
+    }
+    case "review_branch_build_result": {
+      if (!repo) return { ok: false, error: "repo_required" };
+      // Check runs for a BRANCH's head commit — the self-repair
+      // classifier's pre-existing check reads the base branch through
+      // this surface ("does the same check fail without this run's
+      // change?"). The branch defaults to the repository's default
+      // branch when the caller names none.
+      let branch = typeof params.branch === "string" ? params.branch.trim() : "";
+      if (!branch) {
+        const repoInfo = (await gh(userId, `/repos/${repoEnc}`)) as
+          | { default_branch?: string }
+          | null;
+        branch = typeof repoInfo?.default_branch === "string" ? repoInfo.default_branch : "";
+        if (!branch) return { ok: false, error: "branch_unavailable" };
+      }
+      const branchInfo = (await gh(
         userId,
-        `/repos/${repoEnc}/commits/${encodeURIComponent(headSha)}/check-runs?per_page=100`,
-      )) as
-        | {
-            check_runs?: {
-              id?: number | string;
-              name?: string;
-              status?: string;
-              conclusion?: string | null;
-              head_sha?: string;
-              started_at?: string;
-              completed_at?: string;
-            }[];
-          }
-        | null;
-      if (!j || !Array.isArray(j.check_runs)) return { ok: false, error: "unavailable" };
-      return {
-        ok: true,
-        data: {
-          runs: j.check_runs
-            // The normalizer refuses any run with neither an id nor a
-            // workflow id; check runs carry no workflow_id, so a run
-            // without an id could never be consumed. Drop it here so an
-            // id-less run is impossible in this client's own output.
-            .filter(
-              (r) =>
-                (typeof r.id === "number" || (typeof r.id === "string" && r.id.length > 0)) &&
-                typeof r.name === "string" &&
-                r.name.length > 0,
-            )
-            .map((r) => ({
-              id: r.id,
-              name: r.name,
-              status: r.status,
-              conclusion: r.conclusion ?? null,
-              head_sha: typeof r.head_sha === "string" && r.head_sha ? r.head_sha : headSha,
-              started_at: r.started_at,
-              completed_at: r.completed_at,
-              // The normalizer orders/dedupes by updated_at; check runs
-              // carry started_at/completed_at instead, so project the
-              // freshest real timestamp onto it.
-              updated_at: r.completed_at ?? r.started_at,
-            })),
-        },
-      };
+        `/repos/${repoEnc}/branches/${encodeURIComponent(branch)}`,
+      )) as { commit?: { sha?: string } } | null;
+      const headSha =
+        typeof branchInfo?.commit?.sha === "string" && branchInfo.commit.sha
+          ? branchInfo.commit.sha
+          : null;
+      if (!headSha) return { ok: false, error: "head_sha_unavailable" };
+      const runs = await fetchCheckRunsForSha(userId, repoEnc, headSha);
+      if (!runs) return { ok: false, error: "unavailable" };
+      return { ok: true, data: { runs, head_sha: headSha, branch } };
     }
     case "monitor_deployment": {
       if (!repo) return { ok: false, error: "repo_required" };

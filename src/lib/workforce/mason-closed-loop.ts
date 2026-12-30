@@ -74,6 +74,18 @@ export type MasonCiResult = {
   requiredChecksPassed?: boolean;
   detail?: string;
   headSha?: string | null;
+  /**
+   * The failing required checks behind a `failed` verdict (name,
+   * conclusion, and the Actions workflow run id when the evidence
+   * carries one). Optional evidence plumbing for the self-repair
+   * adapters' diagnosis/classification (Round 17); the loop itself
+   * only passes it through to decideRemediation.
+   */
+  failedChecks?: ReadonlyArray<{
+    name: string;
+    conclusion: string | null;
+    workflowRunId?: string | null;
+  }>;
 };
 
 export type MasonMergeGateResult = {
@@ -157,7 +169,7 @@ export type MasonClosedLoopAdapters = {
   createPlan: (input: MasonClosedLoopInput) => Promise<MasonPlan>;
   runExecution: (input: MasonClosedLoopInput & { plan: MasonPlan }) => Promise<MasonProductionRuntimeResult | { ok: boolean; detail?: string }>;
   runValidation: (input: MasonClosedLoopInput) => Promise<MasonValidationResult>;
-  planCorrection: (input: MasonClosedLoopInput & { attempt: number }) => Promise<{ detail?: string }>;
+  planCorrection: (input: MasonClosedLoopInput & { attempt: number }) => Promise<{ detail?: string; proceed?: boolean }>;
   runCorrection: (input: MasonClosedLoopInput & { attempt: number }) => Promise<{ ok: boolean; detail?: string }>;
   createCommit: (input: MasonClosedLoopInput) => Promise<{ commitSha: string }>;
   pushBranch: (input: MasonClosedLoopInput) => Promise<{ branch: string }>;
@@ -491,9 +503,48 @@ export async function runMasonClosedLoopExecution(
       }
     }
     await transition("correction_planned", `attempt_${validationAttempts}`);
-    await adapters.planCorrection({ ...input, attempt: validationAttempts });
+    const correctionPlan = await adapters.planCorrection({ ...input, attempt: validationAttempts });
+    if (correctionPlan.proceed === false) {
+      // The planner diagnosed the failure as not correctable here
+      // (no-progress, pre-existing, or evidence that is not local to
+      // this gate): stop with its reason instead of running a
+      // correction that cannot change the outcome (Round 17).
+      await transition("escalated", correctionPlan.detail ?? "correction_declined");
+      await transition("completed");
+      const report = await adapters.buildFinalReport({
+        ...input,
+        terminalState: "escalated",
+        states,
+        validationAttempts,
+        ciAttempts,
+        ciPassed,
+        merged,
+        unresolvedGate: true,
+      });
+      await adapters.writeJulius({ ...input, terminalState: "escalated", report });
+      return { executionId: input.executionId, correlationId: input.correlationId, terminalState: "escalated", states, report };
+    }
     await transition("correction_running", `attempt_${validationAttempts}`);
-    await adapters.runCorrection({ ...input, attempt: validationAttempts });
+    const correctionResult = await adapters.runCorrection({ ...input, attempt: validationAttempts });
+    if (!correctionResult.ok) {
+      // The correction itself failed or was refused (nothing authored,
+      // a protected-path diff, a failed commit): re-validating would
+      // re-fail on unchanged evidence, so escalate with its reason.
+      await transition("escalated", correctionResult.detail ?? "correction_failed");
+      await transition("completed");
+      const report = await adapters.buildFinalReport({
+        ...input,
+        terminalState: "escalated",
+        states,
+        validationAttempts,
+        ciAttempts,
+        ciPassed,
+        merged,
+        unresolvedGate: true,
+      });
+      await adapters.writeJulius({ ...input, terminalState: "escalated", report });
+      return { executionId: input.executionId, correlationId: input.correlationId, terminalState: "escalated", states, report };
+    }
   }
 
   if (!productionExecution && !done.has("commit_created")) {
@@ -623,7 +674,27 @@ export async function runMasonClosedLoopExecution(
       }
 
       await transition("remediation_running", remediationDecision.detail ?? `attempt_${ciAttempts}`);
-      await adapters.runRemediation({ ...input, attempt: ciAttempts });
+      const remediationResult = await adapters.runRemediation({ ...input, attempt: ciAttempts });
+      if (!remediationResult.ok) {
+        // The remediation itself failed or was refused (nothing
+        // authored, a protected-path diff, a failed commit, a failed
+        // re-run): escalate with its reason instead of masking it
+        // behind the no-changes verdict below (Round 17).
+        await transition("escalated", remediationResult.detail ?? "remediation_failed");
+        await transition("completed");
+        const report = await adapters.buildFinalReport({
+          ...input,
+          terminalState: "escalated",
+          states,
+          validationAttempts,
+          ciAttempts,
+          ciPassed,
+          merged,
+          unresolvedGate: true,
+        });
+        await adapters.writeJulius({ ...input, terminalState: "escalated", report });
+        return { executionId: input.executionId, correlationId: input.correlationId, terminalState: "escalated", states, report };
+      }
       if (adapters.hasRemediationChanges) {
         const hasChanges = await adapters.hasRemediationChanges({ ...input, attempt: ciAttempts });
         if (!hasChanges) {

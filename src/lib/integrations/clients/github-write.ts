@@ -327,6 +327,23 @@ export async function runGithubWrite(
       };
     }
 
+    case "rerun_failed_jobs": {
+      // The self-repair flaky path's one re-run: ask GitHub to re-run
+      // a workflow run's failed jobs. Reversible and branch-scoped —
+      // it changes no code, it re-executes CI on the same head.
+      const runId = typeof params.run_id === "string" ? params.run_id.trim() : "";
+      if (!repo) return { ok: false, error: "repo_required" };
+      if (!runId || !/^\d+$/.test(runId)) return { ok: false, error: "run_id_required" };
+
+      const res = await gh(userId, `/repos/${repoEnc}/actions/runs/${encodeURIComponent(runId)}/rerun-failed-jobs`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+
+      if (!res.ok) return apiError(res.status, res.json, "rerun_failed_jobs_failed");
+      return { ok: true, data: { run_id: runId, rerun: true } };
+    }
+
     case "merge_pull_request":
     case "delete_repository":
       return {

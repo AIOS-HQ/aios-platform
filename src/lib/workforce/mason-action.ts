@@ -20,6 +20,7 @@ import {
 import type { MasonLiveFileChange } from "@/lib/harmony/code/mason-live-execution";
 import { getCanonicalVercelDeploymentStatus } from "@/lib/integrations/clients/vercel";
 import { runGithubRead } from "@/lib/integrations/clients/github";
+import { runConnectorCapability } from "@/lib/integrations/connector-runtime";
 import { isRealProviderConfigured } from "@/lib/ai/provider";
 import {
   authorMasonFileChanges,
@@ -37,8 +38,10 @@ import {
   classifyCiEvidenceBinding,
   createCiWatchState,
   normalizeCiObservedChecksFromGithubRuns,
+  parseGithubWorkflowRunId,
   type CiWatchSample,
 } from "@/lib/workforce/mason-ci-watch";
+import { createMasonSelfRepair } from "@/lib/workforce/mason-self-repair";
 import { recordMasonEngineeringLearning } from "@/lib/workforce/mason-learning";
 import {
   assertMasonExecutionAllowed,
@@ -72,6 +75,17 @@ function mapCiWatchToMasonCiResult(sample: CiWatchSample): MasonCiResult {
     requiredChecksPassed: false,
     detail: sample.detail ?? "required_checks_not_passed",
     headSha: sample.headSha ?? null,
+    // The failing required checks, carried through for the self-repair
+    // adapters' diagnosis/classification (Round 17): names, conclusions,
+    // and the Actions workflow run ids parsed from the check runs'
+    // details URLs (the flaky path's re-run targets).
+    failedChecks: (sample.checkClassifications ?? [])
+      .filter((entry) => entry.status === "failed")
+      .map((entry) => ({
+        name: entry.name,
+        conclusion: entry.observed?.conclusion ?? null,
+        workflowRunId: parseGithubWorkflowRunId(entry.observed?.detailsUrl),
+      })),
   };
 }
 
@@ -308,6 +322,180 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
     runtimePlan,
   } as const;
 
+  // The PR's current head SHA, read fresh through the same check-runs
+  // surface the CI watch consumes. Shared by the loop's
+  // refreshPrHeadSha adapter and the self-repair deps below.
+  const readCurrentPrHeadSha = async (): Promise<string | null> => {
+    const repoRef = parseRepo(repository);
+    if (!repoRef) return null;
+    const currentPrNumber = productionResult?.pullRequestNumber;
+    const currentBranch = productionResult?.branch;
+    if (!currentPrNumber) return null;
+    if (!currentBranch) return null;
+    const checks = await runGithubRead(input.userId, "review_build_result", {
+      repo: `${repoRef.owner}/${repoRef.name}`,
+      prNumber: currentPrNumber,
+      branch: currentBranch,
+    });
+    if (!checks.ok) return null;
+    const observedChecks = normalizeCiObservedChecksFromGithubRuns(checks.data, {
+      repository,
+      prNumber: currentPrNumber,
+      branch: currentBranch,
+    });
+    return observedChecks[0]?.headSha ?? null;
+  };
+
+  // Self-repair (Round 17, dormant): the real correction/remediation
+  // machinery behind the loop's four adapters. It changes no budget —
+  // the loop config below still passes 0/0, so the loop escalates
+  // before any of this is invoked, exactly as it did with the stubs.
+  // When a future round raises the budgets, a failing gate will flow:
+  // diagnose from the bound check-run evidence → classify (no-progress
+  // / environment / pre-existing / flaky / own defect) → authorship
+  // correction committed onto the same branch (protected-path diffs
+  // refused) → the loop re-watches the gate on the new head.
+  const selfRepair = createMasonSelfRepair({
+    objective: task.objective,
+    resolveTarget: () => {
+      if (!productionResult?.pullRequestNumber && !productionResult?.branch) return null;
+      return {
+        repository,
+        branch: productionResult?.branch ?? task.runtimeRequest.branchName,
+        baseBranch: task.runtimeRequest.baseBranch,
+        prNumber: productionResult?.pullRequestNumber ?? null,
+        headSha: productionResult?.commitSha ?? null,
+      };
+    },
+    readPrBuildResult: async (target) => {
+      const repoRef = parseRepo(repository);
+      if (!repoRef || !target.prNumber) return { ok: false, error: "missing_pull_request_identity" };
+      return runGithubRead(input.userId, "review_build_result", {
+        repo: `${repoRef.owner}/${repoRef.name}`,
+        prNumber: target.prNumber,
+        branch: target.branch ?? "",
+      });
+    },
+    readBranchBuildResult: async (_target, branch) => {
+      const repoRef = parseRepo(repository);
+      if (!repoRef) return { ok: false, error: "repository_unavailable" };
+      return runGithubRead(input.userId, "review_branch_build_result", {
+        repo: `${repoRef.owner}/${repoRef.name}`,
+        branch: branch ?? undefined,
+      });
+    },
+    authorCorrection: async ({ failureSummary, attempt }) => {
+      // Corrections are authored by the same authorship pipeline as
+      // the original change, with the failure evidence in context.
+      // Without a real provider there is nothing to author with —
+      // report that honestly instead of fabricating a fix.
+      if (!isRealProviderConfigured()) return null;
+      const proposal = await authorMasonFileChanges({
+        objective: [
+          task.objective,
+          "",
+          `A previous attempt (attempt ${attempt}) failed its gate with this evidence: ${failureSummary}`,
+          "Author a minimal correction: the complete new content of every file that must change to fix this failure, and nothing else.",
+        ].join("\n"),
+        repository,
+      }).catch(() => null);
+      return proposal && proposal.fileChanges.length ? proposal.fileChanges : null;
+    },
+    commitFile: async ({ branch, path, content, message }) => {
+      const result = await runConnectorCapability(
+        input.userId,
+        "github",
+        "commit_file_to_branch",
+        { repo: repository, branch, path, content, message },
+        { approved: true },
+      );
+      return {
+        ok: result.ok,
+        commitSha: typeof result.data?.commitSha === "string" ? result.data.commitSha : null,
+        error: result.ok ? undefined : result.message,
+      };
+    },
+    rerunFailedJobs: async ({ runId }) => {
+      const result = await runConnectorCapability(
+        input.userId,
+        "github",
+        "rerun_failed_jobs",
+        { repo: repository, run_id: runId },
+        { approved: true },
+      );
+      return { ok: result.ok, error: result.ok ? undefined : result.message };
+    },
+    fileIssue: async ({ title, body }) => {
+      const result = await runConnectorCapability(
+        input.userId,
+        "github",
+        "create_issue",
+        { repo: repository, repository, title, body, labels: ["mason", "pre-existing-failure"] },
+        { approved: true },
+      );
+      return {
+        ok: result.ok,
+        number: typeof result.data?.number === "number" ? result.data.number : null,
+        error: result.ok ? undefined : result.message,
+      };
+    },
+    readBranchHeadSha: async () => readCurrentPrHeadSha(),
+    recordAttempt: async (record) => {
+      try {
+        const appended = await appendMasonLedgerEvent({
+          executionId: identity.executionId,
+          userId: input.userId,
+          companyId,
+          eventType: "self_repair_attempt",
+          runtimeState: record.kind === "ci" ? "remediation_running" : "correction_running",
+          operationType: "mason_self_repair",
+          resultStatus:
+            record.outcome === "committed" || record.outcome === "rerun_triggered" || record.outcome === "decided"
+              ? "ok"
+              : record.outcome === "failed"
+                ? "failed"
+                : "blocked",
+          failureClassification:
+            record.outcome === "declined" || record.outcome === "no_changes" ? record.classification : null,
+          summary: `${record.kind} repair attempt ${record.attempt} [${record.classification}/${record.outcome}]: ${record.detail}`,
+          metadata: {
+            attempt: record.attempt,
+            kind: record.kind,
+            classification: record.classification,
+            outcome: record.outcome,
+            failingChecks: record.failingChecks,
+            filesChanged: record.filesChanged,
+            commitSha: record.commitSha,
+            correlationId: identity.correlationId,
+            taskVersion: task.version,
+          },
+          idempotencyKey: buildMasonLedgerIdempotencyKey(
+            identity.executionId,
+            "self_repair",
+            record.kind,
+            String(record.attempt),
+            record.outcome,
+            record.detail,
+          ),
+        });
+        if (!appended) {
+          // Log-and-continue, mirroring the loop's appendLedger
+          // adapter: a lost audit row must never abort a governed run.
+          console.error(
+            `[mason-action] self-repair ledger append failed for ${record.kind} attempt ${record.attempt} (execution ${identity.executionId}); continuing`,
+          );
+        }
+      } catch (error) {
+        if (!isNextRequestScopeError(error)) {
+          console.error(
+            `[mason-action] self-repair ledger append threw for ${record.kind} attempt ${record.attempt} (execution ${identity.executionId}); continuing`,
+            error,
+          );
+        }
+      }
+    },
+  });
+
   const adapters: MasonClosedLoopAdapters = {
     // Kill-switch checkpoint 4 of 5 (Round 16): inside the closed loop,
     // at execution_started and before every correction/remediation
@@ -340,9 +528,16 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
       productionResult = await runMasonProductionRuntime(runtimeInput);
       return productionResult;
     },
-    runValidation: async () => ({ ok: false, detail: "validation_requires_external_ci_evidence" }),
-    planCorrection: async () => ({ detail: "self_repair_not_implemented" }),
-    runCorrection: async () => ({ ok: false, detail: "self_repair_not_implemented" }),
+    runValidation: async () => {
+      // This composition defers validation to the external CI gate;
+      // the outcome is still reported to the self-repair planner so a
+      // correction decision diagnoses the real failure detail.
+      const result = { ok: false, detail: "validation_requires_external_ci_evidence" } as const;
+      selfRepair.noteValidationOutcome(result);
+      return result;
+    },
+    planCorrection: selfRepair.planCorrection,
+    runCorrection: selfRepair.runCorrection,
     createCommit: async () => { throw new Error("commit_must_come_from_production_runtime"); },
     pushBranch: async () => { throw new Error("push_must_come_from_production_runtime"); },
     createPullRequest: async () => { throw new Error("pull_request_must_come_from_production_runtime"); },
@@ -434,29 +629,10 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
 
       return mapCiWatchToMasonCiResult(watched.final);
     },
-    decideRemediation: async () => ({ run: false, detail: "self_repair_not_implemented" }),
-    runRemediation: async () => ({ ok: false, detail: "self_repair_not_implemented" }),
-    hasRemediationChanges: async () => false,
-    refreshPrHeadSha: async () => {
-      const repoRef = parseRepo(repository);
-      if (!repoRef) return null;
-      const currentPrNumber = productionResult?.pullRequestNumber;
-      const currentBranch = productionResult?.branch;
-      if (!currentPrNumber) return null;
-      if (!currentBranch) return null;
-      const checks = await runGithubRead(input.userId, "review_build_result", {
-        repo: `${repoRef.owner}/${repoRef.name}`,
-        prNumber: currentPrNumber,
-        branch: currentBranch,
-      });
-      if (!checks.ok) return null;
-      const observedChecks = normalizeCiObservedChecksFromGithubRuns(checks.data, {
-        repository,
-        prNumber: currentPrNumber,
-        branch: currentBranch,
-      });
-      return observedChecks[0]?.headSha ?? null;
-    },
+    decideRemediation: selfRepair.decideRemediation,
+    runRemediation: selfRepair.runRemediation,
+    hasRemediationChanges: selfRepair.hasRemediationChanges,
+    refreshPrHeadSha: async () => readCurrentPrHeadSha(),
     // Real sleep: the closed loop's CI poll composes its bounded window
     // (~5 minutes) from these delays. A no-op here collapsed that window
     // to ~0 seconds and made "CI has not registered yet" indistinguishable

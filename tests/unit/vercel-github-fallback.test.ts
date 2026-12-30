@@ -112,6 +112,10 @@ describe("GitHub Vercel deployment fallback", () => {
         head_sha: "sha-1",
         started_at: "2026-07-21T05:00:00.000Z",
         completed_at: "2026-07-21T05:02:00.000Z",
+        // Carried since Round 17 for the self-repair adapters (the
+        // workflow run id is parsed from it for the flaky re-run);
+        // null when GitHub reports none. The normalizer ignores it.
+        details_url: null,
         updated_at: "2026-07-21T05:02:00.000Z",
       },
     ]);

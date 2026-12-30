@@ -20,6 +20,7 @@ export type MasonExecutionLedgerEventType =
   | "rollback_failed"
   | "reporting_started"
   | "reporting_completed"
+  | "self_repair_attempt"
   | "execution_completed"
   | "execution_failed"
   | "execution_cancelled";
