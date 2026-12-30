@@ -12,9 +12,11 @@ import {
 } from "@azure/service-bus";
 
 import type { EventMeshRuntimeConfig } from "@/lib/event-mesh/config";
-import { validateAiosEventEnvelope } from "@/lib/event-mesh/envelope";
+import { archiveDeadLetterRecord, archiveUndecodableDeadLetter } from "@/lib/event-mesh/dead-letter-archive";
+import { safeEventMetadata, validateAiosEventEnvelope } from "@/lib/event-mesh/envelope";
 import type {
   AiosEventEnvelope,
+  DeadLetterRecord,
   DeliveryResult,
   EventDelivery,
   EventMesh,
@@ -28,19 +30,35 @@ function buildFullyQualifiedNamespace(namespace: string): string {
   return `${namespace}.servicebus.windows.net`;
 }
 
+function namespaceFromConnectionString(connectionString: string): string {
+  const match = /Endpoint=sb:\/\/([^/;]+)/i.exec(connectionString);
+  return match?.[1] ?? "connection-string";
+}
+
 function makeSubscriptionName(prefix: string, consumerName: string): string {
   const safe = `${prefix}-${consumerName}`.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 50);
   return safe;
 }
 
-function encodeEnvelope(event: AiosEventEnvelope): ServiceBusMessage {
+function encodeEnvelope(event: AiosEventEnvelope, useSessions: boolean): ServiceBusMessage {
   return {
     body: JSON.stringify(event),
+    // messageId carries the idempotency key. NOTE: the deployed topic
+    // (aios-r1-dev-execution-topic) is PARTITIONED, and Service Bus does not
+    // offer duplicate detection on partitioned entities — so unlike the
+    // postgres publish RPC (which dedupes on the key and reports
+    // "duplicate"), this transport has NO broker-side dedupe. The key still
+    // rides as messageId for correlation and consumer-side dedupe, and the
+    // no-double-execution guarantee rests on the handlers' state-machine
+    // idempotency (they check the message's persisted status before acting
+    // and ack terminal states), exactly as it does for redeliveries on any
+    // at-least-once transport.
     messageId: event.idempotencyKey,
     contentType: event.contentType,
     correlationId: event.correlationId,
     subject: event.eventType,
-    sessionId: event.companyId ?? undefined,
+    // Only set on session-enabled topologies (see AzureServiceBusConfig).
+    sessionId: useSessions ? (event.companyId ?? undefined) : undefined,
     applicationProperties: {
       eventId: event.eventId,
       traceId: event.traceId,
@@ -82,22 +100,36 @@ export class AzureServiceBusEventMesh implements EventMesh {
   private readonly subscriptionPrefix: string;
   private readonly replaySubscriptionPrefix: string;
   private readonly disableReplay: boolean;
+  private readonly useSessions: boolean;
   private readonly serviceBusClient: ServiceBusClient;
   private readonly adminClient: ServiceBusAdministrationClient;
   private readonly sender: ServiceBusSender;
   private readonly stops = new Set<() => Promise<void>>();
 
   constructor(private readonly config: Pick<EventMeshRuntimeConfig, "workerId" | "azureServiceBus">) {
-    this.fqNamespace = buildFullyQualifiedNamespace(config.azureServiceBus.namespace);
     this.topicName = config.azureServiceBus.topicName;
     this.replayTopicName = config.azureServiceBus.replayTopicName;
     this.subscriptionPrefix = config.azureServiceBus.subscriptionPrefix;
     this.replaySubscriptionPrefix = config.azureServiceBus.replaySubscriptionPrefix;
     this.disableReplay = config.azureServiceBus.disableReplay;
+    this.useSessions = config.azureServiceBus.useSessions ?? false;
 
-    const credential = new DefaultAzureCredential();
-    this.serviceBusClient = new ServiceBusClient(this.fqNamespace, credential);
-    this.adminClient = new ServiceBusAdministrationClient(this.fqNamespace, credential);
+    const connectionString = config.azureServiceBus.connectionString ?? null;
+    if (connectionString) {
+      // Connection-string activation: the string embeds the namespace and is
+      // the credential (namespace SAS). This is the flip-the-env switch.
+      this.fqNamespace = namespaceFromConnectionString(connectionString);
+      this.serviceBusClient = new ServiceBusClient(connectionString);
+      this.adminClient = new ServiceBusAdministrationClient(connectionString);
+    } else {
+      // Managed-identity activation: DefaultAzureCredential against the
+      // configured namespace (requires the Service Bus data-plane RBAC roles
+      // on the namespace for the caller's identity).
+      this.fqNamespace = buildFullyQualifiedNamespace(config.azureServiceBus.namespace);
+      const credential = new DefaultAzureCredential();
+      this.serviceBusClient = new ServiceBusClient(this.fqNamespace, credential);
+      this.adminClient = new ServiceBusAdministrationClient(this.fqNamespace, credential);
+    }
     this.sender = this.serviceBusClient.createSender(this.topicName);
   }
 
@@ -116,7 +148,7 @@ export class AzureServiceBusEventMesh implements EventMesh {
     }
     try {
       const batch = (await this.sender.createMessageBatch()) as ServiceBusMessageBatch;
-      const message = encodeEnvelope(event);
+      const message = encodeEnvelope(event, this.useSessions);
       if (!batch.tryAddMessage(message)) {
         throw new Error("message_too_large_for_batch");
       }
@@ -182,7 +214,7 @@ export class AzureServiceBusEventMesh implements EventMesh {
         });
         continue;
       }
-      const message = encodeEnvelope(event);
+      const message = encodeEnvelope(event, this.useSessions);
       if (!batch.tryAddMessage(message)) {
         await flush();
         if (!batch.tryAddMessage(message)) {
@@ -211,11 +243,35 @@ export class AzureServiceBusEventMesh implements EventMesh {
     }
   }
 
+  private archiveDeadLetter(consumerName: string, event: AiosEventEnvelope, reason: string, attempt: number): void {
+    const record: DeadLetterRecord = {
+      id: `${consumerName}:${event.eventId}:${attempt}`,
+      eventId: event.eventId,
+      eventType: event.eventType,
+      companyId: event.companyId,
+      userId: event.userId,
+      consumerName,
+      reason,
+      attempts: attempt,
+      safeMetadata: safeEventMetadata(event),
+      createdAt: new Date().toISOString(),
+      replayable: true,
+    };
+    // Fire-and-forget: the archive module no-ops when storage is
+    // unconfigured and swallows its own failures, so this can never break
+    // settlement on the bus.
+    void archiveDeadLetterRecord(record);
+  }
+
   async registerConsumer(consumer: EventMeshConsumer): Promise<{ stop: () => Promise<void> }> {
     await this.ensureSubscription(consumer);
     const subscriptionName = makeSubscriptionName(this.subscriptionPrefix, consumer.consumerName);
     const receiver: ServiceBusReceiver = this.serviceBusClient.createReceiver(this.topicName, subscriptionName, {
       receiveMode: "peekLock",
+      // Keep the peek lock alive across long handler runs (the worker wraps
+      // handlers in a timeout, but execution can legitimately run minutes).
+      // Previously parsed from env but never wired into the receiver.
+      maxAutoLockRenewalDurationInMs: this.config.azureServiceBus.maxAutoLockRenewalInMs,
     });
 
     const close = async (): Promise<void> => {
@@ -225,17 +281,46 @@ export class AzureServiceBusEventMesh implements EventMesh {
     receiver.subscribe(
       {
         processMessage: async (message) => {
-          const envelope = decodeEnvelope(message);
+          let envelope: AiosEventEnvelope;
+          try {
+            envelope = decodeEnvelope(message);
+          } catch (error) {
+            // A message that cannot be decoded can never succeed: send it
+            // straight to the dead-letter queue instead of letting the SDK
+            // abandon-and-redeliver it until maxDeliveryCount, and archive
+            // the trace. Settlement failures here are unrecoverable by
+            // definition (the lock is already lost), so they are only logged.
+            const reason = error instanceof Error ? error.message : "invalid_event_envelope";
+            try {
+              await receiver.deadLetterMessage(message, {
+                deadLetterReason: "invalid_event_envelope",
+                deadLetterErrorDescription: reason.slice(0, 1024),
+              });
+            } catch (settleError) {
+              console.error("[event-mesh/azure-service-bus] dead-letter of undecodable message failed", {
+                consumerName: consumer.consumerName,
+                error: settleError instanceof Error ? settleError.message : String(settleError),
+              });
+            }
+            void archiveUndecodableDeadLetter({
+              consumerName: consumer.consumerName,
+              messageId: typeof message.messageId === "string" ? message.messageId : null,
+              subject: typeof message.subject === "string" ? message.subject : null,
+              reason,
+            });
+            return;
+          }
           if (!consumer.eventTypes.includes(envelope.eventType)) {
             await receiver.completeMessage(message);
             return;
           }
+          const attempt = typeof message.deliveryCount === "number" ? message.deliveryCount : 1;
           const delivery: EventDelivery = {
             deliveryId: String(message.messageId ?? envelope.eventId),
             consumerName: consumer.consumerName,
             event: envelope,
             receivedAt: new Date().toISOString(),
-            attempt: typeof message.deliveryCount === "number" ? message.deliveryCount : 1,
+            attempt,
             leaseExpiresAt: null,
             acknowledge: async (): Promise<DeliveryResult> => {
               await receiver.completeMessage(message);
@@ -247,8 +332,14 @@ export class AzureServiceBusEventMesh implements EventMesh {
                   deadLetterReason: reason,
                   deadLetterErrorDescription: reason,
                 });
+                this.archiveDeadLetter(consumer.consumerName, envelope, reason, attempt);
                 return { ok: true, action: "dead_letter" };
               }
+              // NOTE: opts.delayMs (honored by the postgres transport via the
+              // nack RPC) has no per-message equivalent on Service Bus —
+              // abandon makes the message available again as soon as the lock
+              // is released. Retry pacing on this transport is governed by
+              // the subscription's lock duration, not by the handler's delay.
               await receiver.abandonMessage(message, {
                 reason,
               });
@@ -259,14 +350,21 @@ export class AzureServiceBusEventMesh implements EventMesh {
                 deadLetterReason: reason,
                 deadLetterErrorDescription: reason,
               });
+              this.archiveDeadLetter(consumer.consumerName, envelope, reason, attempt);
               return { ok: true, action: "dead_letter" };
             },
           };
 
           await consumer.handler(delivery);
         },
-        processError: async () => {
-          return;
+        processError: async (args) => {
+          // Never swallow receiver errors silently: a dead receiver with no
+          // log line looks exactly like an idle mesh.
+          console.error("[event-mesh/azure-service-bus] receiver error", {
+            consumerName: consumer.consumerName,
+            entityPath: args.entityPath,
+            error: args.error instanceof Error ? args.error.message : String(args.error),
+          });
         },
       },
       {

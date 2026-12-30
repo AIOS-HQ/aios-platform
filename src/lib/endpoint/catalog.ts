@@ -177,9 +177,12 @@ export interface UpdatesApplyPendingResult {
 /*                                                                     */
 /* The restart parameter is an INDEX into this list. The list names    */
 /* logical services; each platform maps the logical id to its own      */
-/* facility inside the agent. macOS offers no v1 restart entry (§3.2   */
-/* has no restart row), so every facility is null there and the        */
-/* agent's pre-check refuses on that platform.                         */
+/* facility inside the agent. macOS facilities were added 2026-12-30   */
+/* on the Founder's order (§3.2 amendment): the agent's launchd         */
+/* allowlist — org.cups.cupsd, com.apple.mDNSResponder,                */
+/* com.apple.softwareupdated — restarted via launchctl kickstart in    */
+/* the system domain (the agent refuses at pre-check when it is not    */
+/* running as root).                                                   */
 /* ------------------------------------------------------------------ */
 
 export interface ServiceRestartAllowlistEntry {
@@ -196,19 +199,19 @@ export const SERVICE_RESTART_ALLOWLIST: ServiceRestartAllowlistEntry[] = [
     index: 0,
     id: "print_spooler",
     summary: "Print spooler",
-    facilities: { windows: "Spooler", macos: null, linux: "cups.service" },
+    facilities: { windows: "Spooler", macos: "org.cups.cupsd", linux: "cups.service" },
   },
   {
     index: 1,
     id: "os_update_service",
     summary: "OS update service",
-    facilities: { windows: "wuauserv", macos: null, linux: "packagekit.service" },
+    facilities: { windows: "wuauserv", macos: "com.apple.softwareupdated", linux: "packagekit.service" },
   },
   {
     index: 2,
     id: "dns_resolver",
     summary: "DNS resolver",
-    facilities: { windows: "Dnscache", macos: null, linux: "systemd-resolved.service" },
+    facilities: { windows: "Dnscache", macos: "com.apple.mDNSResponder", linux: "systemd-resolved.service" },
   },
 ];
 

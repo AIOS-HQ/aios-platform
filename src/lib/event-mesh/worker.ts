@@ -1,7 +1,9 @@
 import "server-only";
 
+import { resolveWorkerSecretFromKeyVault } from "@/lib/azure/key-vault-secret";
 import { getEventMesh } from "@/lib/event-mesh/config";
 import { markEventMeshWorkerProcess } from "@/lib/event-mesh/workforce-client";
+import { initWorkerTelemetry } from "@/lib/telemetry/application-insights";
 import { createWorkforceEventConsumer } from "@/lib/event-mesh/workforce-handlers";
 import type { EventMesh, EventMeshConsumer, EventMeshWorkerOptions, HealthResult } from "@/lib/event-mesh/types";
 
@@ -75,6 +77,13 @@ export async function runEventMeshWorker(): Promise<void> {
   // workforce handlers must resolve the service-role Supabase client
   // instead of the cookie-bound one (see workforce-client.ts).
   markEventMeshWorkerProcess();
+  // Azure workload bootstraps — both env-gated and fail-open, in this order:
+  // telemetry first so the secret-resolution outcome is itself captured in
+  // the log stream, then the Key Vault secret read (which populates
+  // SUPABASE_SERVICE_ROLE_KEY before any handler resolves the admin client;
+  // the admin client reads process.env per call, so startup is early enough).
+  await initWorkerTelemetry();
+  await resolveWorkerSecretFromKeyVault();
   const worker = createEventMeshWorker();
   await worker.start();
   const shutdown = async () => {
