@@ -95,6 +95,7 @@ export const CONNECTORS: ConnectorDef[] = [
       { id: "monitor_deployment", mode: "read" },
       { id: "create_branch", mode: "write", risk: "routine" },
       { id: "open_pull_request", mode: "write", risk: "routine" },
+      { id: "close_pull_request", mode: "write", risk: "routine" },
       { id: "create_issue", mode: "write", risk: "routine" },
       { id: "commit_file_to_branch", mode: "write", risk: "routine" },
       { id: "rerun_failed_jobs", mode: "write", risk: "routine" },

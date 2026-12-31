@@ -231,13 +231,16 @@ export async function recordAutonomyDecision(params: {
  * missing in another.
  *
  * Fail-closed: the gate refuses whenever the switch state cannot be
- * determined — the client cannot be built, the query errors, or a present
- * row's switch fields are not booleans (malformed). A MISSING row is the
- * one case that resolves as allowed: `getAutonomyState` (the canonical
- * loader) defines an absent row as DEFAULT_GLOBAL (kill_switch: false,
- * lockdown: false) — "never configured" is a loaded state, not an
- * unreadable one, and treating absence as refusal would halt Mason for
- * every user who has never opened the autonomy settings.
+ * determined — the client cannot be built, the query errors, a present
+ * row's switch fields are not booleans (malformed), OR the row is missing
+ * entirely. The missing-row case was the one exception until the
+ * Divergence Round (2026-12-31, audit D-2): an absent row resolved as
+ * allowed via DEFAULT_GLOBAL, which contradicted design §1.4 ("if the
+ * state cannot be loaded, mutation is treated as halted"). A missing row
+ * means the state cannot be loaded, so it now fails closed like every
+ * other undeterminable state. (`getAutonomyState` still maps an absent
+ * row to DEFAULT_GLOBAL for display/settings purposes — only this
+ * execution gate treats absence as unavailable.)
  */
 export type MasonExecutionGate =
   | { allowed: true }
@@ -285,9 +288,13 @@ export async function assertMasonExecutionAllowed(userId: string): Promise<Mason
     return unavailable;
   }
 
-  // No row: canonical defaults (see getAutonomyState) — switch never
-  // configured for this user, which the codebase defines as off.
-  if (!row) return { allowed: true };
+  // No row: the switch state cannot be loaded, so the gate fails closed
+  // (Divergence Round, audit D-2 — design §1.4 governs over the old
+  // DEFAULT_GLOBAL default this check used to inherit).
+  if (!row) {
+    console.error("[workforce/autonomy] mason gate missing autonomy row for user", userId);
+    return unavailable;
+  }
   if (typeof row.kill_switch !== "boolean" || typeof row.lockdown !== "boolean") {
     console.error("[workforce/autonomy] mason gate malformed row for user", userId);
     return unavailable;

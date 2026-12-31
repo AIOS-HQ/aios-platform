@@ -11,6 +11,7 @@ import { emitActivity } from "@/lib/harmony/os/events";
 import { appendMasonLedgerEvent, buildMasonLedgerIdempotencyKey } from "@/lib/harmony/code/mason-ledger";
 import { getCanonicalVercelDeploymentStatus } from "@/lib/integrations/clients/vercel";
 import { assertMasonExecutionIdentity, type MasonExecutionIdentity } from "@/lib/harmony/code/mason-execution-identity";
+import { assertMasonWorkingBranch } from "@/lib/harmony/code/mason-branch-wall";
 import type { MasonEngineeringTaskContract } from "@/lib/harmony/code/mason-engineering-task";
 
 export interface MasonProductionRuntimeInput extends MasonLiveExecutionPlanInput {
@@ -129,6 +130,10 @@ export function createMasonProductionAdapters(input: MasonProductionRuntimeInput
   return {
     github: {
       createBranch(args) {
+        // Structural branch wall (Divergence Round, audit D-1): enforced
+        // again at the GitHub-write boundary so no adapter caller can
+        // bypass the executor-level check.
+        assertMasonWorkingBranch(args.branch);
         return runRequiredConnector(input.userId, "github", "create_branch", {
           repo: args.repository,
           branch: args.branch,
@@ -136,6 +141,7 @@ export function createMasonProductionAdapters(input: MasonProductionRuntimeInput
         });
       },
       commitFile(args) {
+        assertMasonWorkingBranch(args.branch);
         return runRequiredConnector(input.userId, "github", "commit_file_to_branch", {
           repo: args.repository,
           branch: args.branch,
@@ -145,6 +151,7 @@ export function createMasonProductionAdapters(input: MasonProductionRuntimeInput
         });
       },
       openPullRequest(args) {
+        assertMasonWorkingBranch(args.head);
         return runRequiredConnector(input.userId, "github", "open_pull_request", {
           repo: args.repository,
           title: args.title,

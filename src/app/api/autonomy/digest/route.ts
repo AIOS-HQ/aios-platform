@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/user";
+import { currentUserIsAdmin } from "@/lib/auth/roles";
 import { resolvePrimaryCompanyId } from "@/lib/julius/wiring";
 import { assembleMasonDigest } from "@/lib/harmony/autonomy/mason-digest-data";
 
@@ -17,7 +18,10 @@ export const runtime = "nodejs";
  *
  * Owner-scoped like the rest of the autonomy surface: the reads are
  * keyed to the authenticated user and their primary company, and the
- * underlying tables are RLS-protected. Read-only — this route never
+ * underlying tables are RLS-protected. Founder-gated (Divergence Round,
+ * audit D-8): Mason is founder-only at every other layer, so this route
+ * requires the founder/admin role — a merely authenticated account gets
+ * a 403, not their company's Mason digest. Read-only — this route never
  * writes, dispatches, or changes any autonomy setting.
  *
  * Query: `hours` — window length in hours, 1–168, default 24.
@@ -26,6 +30,10 @@ export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  if (!(await currentUserIsAdmin())) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
   const url = new URL(request.url);

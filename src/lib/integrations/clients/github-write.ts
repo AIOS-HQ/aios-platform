@@ -275,6 +275,49 @@ export async function runGithubWrite(
       };
     }
 
+    case "close_pull_request": {
+      // Divergence Round (audit D-4): Mason's rollback compensation closes
+      // the PR his failed run opened. Until this case existed, the
+      // capability was unregistered and the connector runtime returned
+      // unknown_capability, so every rollback recorded "failed" and the
+      // PR stayed open. Closing is routine-class: it only ever moves a
+      // PR to closed — it merges nothing and deletes nothing.
+      const rawNumber =
+        typeof params.pr_number === "number"
+          ? params.pr_number
+          : typeof params.prNumber === "number"
+            ? params.prNumber
+            : typeof params.pr_number === "string" && /^\d+$/.test(params.pr_number.trim())
+              ? Number(params.pr_number.trim())
+              : NaN;
+      if (!Number.isInteger(rawNumber) || rawNumber <= 0) {
+        return { ok: false, error: "pr_number_required" };
+      }
+
+      const res = await gh(userId, `/repos/${repoEnc}/pulls/${rawNumber}`, {
+        method: "PATCH",
+        body: JSON.stringify({ state: "closed" }),
+      });
+
+      if (!res.ok) return apiError(res.status, res.json, "close_pull_request_failed");
+
+      const pr = res.json as {
+        number?: number;
+        html_url?: string;
+        state?: string;
+      };
+
+      return {
+        ok: true,
+        data: {
+          number: pr.number ?? rawNumber,
+          url: pr.html_url,
+          state: pr.state ?? "closed",
+          closed: true,
+        },
+      };
+    }
+
     case "commit_file_to_branch": {
       const branch = typeof params.branch === "string" ? params.branch.trim() : "";
       const path = typeof params.path === "string" ? params.path.trim() : "";

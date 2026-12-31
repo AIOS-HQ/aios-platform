@@ -177,15 +177,22 @@ describe("assertMasonExecutionAllowed (the shared kill-switch gate)", () => {
     expect(await assertMasonExecutionAllowed("founder-1")).toEqual({ allowed: true });
   });
 
-  it("allows when no row exists — canonical defaults define an absent row as switch off", async () => {
-    // getAutonomyState maps a missing agent_autonomy_global row to
-    // DEFAULT_GLOBAL (kill_switch: false, lockdown: false). "Never
-    // configured" is a loaded state, not an unreadable one; treating
-    // absence as refusal would halt Mason for every user who has never
-    // opened the autonomy settings.
+  it("fails closed when no row exists — a missing row means the state cannot be loaded (Divergence Round, audit D-2)", async () => {
+    // SUPERSEDED BEHAVIOR: this test previously pinned the diverged
+    // reading (absent row → DEFAULT_GLOBAL → allowed). Design §1.4
+    // governs: state that cannot be loaded is treated as halted, and a
+    // missing agent_autonomy_global row is exactly that. getAutonomyState
+    // still defaults an absent row for display purposes; the execution
+    // gate no longer does.
     h.gateFallback = { data: null, error: null };
     const { assertMasonExecutionAllowed } = await import("@/lib/workforce/autonomy");
-    expect(await assertMasonExecutionAllowed("founder-1")).toEqual({ allowed: true });
+    const gate = await assertMasonExecutionAllowed("founder-1");
+    expect(gate).toEqual({
+      allowed: false,
+      decision: "kill_switch",
+      reason: "workforce_kill_switch_state_unavailable",
+      cause: "state_unavailable",
+    });
   });
 
   it("fails closed when the read errors", async () => {

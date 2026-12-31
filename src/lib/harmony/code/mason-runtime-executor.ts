@@ -20,6 +20,10 @@ import {
   buildMasonLedgerIdempotencyKey,
   type AppendMasonLedgerEventInput,
 } from "@/lib/harmony/code/mason-ledger";
+import {
+  isMasonWorkingBranch,
+  masonBranchWallRefusal,
+} from "@/lib/harmony/code/mason-branch-wall";
 import type { MasonExecutionIdentity } from "@/lib/harmony/code/mason-execution-identity";
 
 export type MasonRuntimeExecutionStatus = "completed" | "blocked" | "failed";
@@ -180,6 +184,23 @@ async function executeOperation(operation: MasonLiveConnectorOperation, adapters
   });
   if (!gate.allow) {
     return { operation, status: "blocked", summary: gate.reason };
+  }
+
+  // Structural branch wall (Divergence Round, audit D-1): Mason's GitHub
+  // mutations may target ONLY his working branches (mason/*). The check
+  // sits here — ahead of every adapter — so a caller-supplied branch name
+  // (e.g. "main") is refused no matter which entry route built the plan.
+  // The blocked result is written to the execution ledger by the caller
+  // (connector_operation_failed / resultStatus "blocked"), which is the
+  // refusal's audit record in mason_execution_events.
+  const wallBranch =
+    operation.kind === "github_create_branch" || operation.kind === "github_commit_file"
+      ? operation.params.branch
+      : operation.kind === "github_open_pull_request"
+        ? operation.params.head
+        : null;
+  if (wallBranch !== null && !isMasonWorkingBranch(wallBranch)) {
+    return { operation, status: "blocked", summary: masonBranchWallRefusal(wallBranch) };
   }
 
   try {

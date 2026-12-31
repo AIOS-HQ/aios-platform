@@ -8,6 +8,10 @@ import {
 } from "@/lib/harmony/code/mason-engineering-task";
 import { createMasonExecutionIdentity } from "@/lib/harmony/code/mason-execution-identity";
 import {
+  isMasonWorkingBranch,
+  masonBranchWallRefusal,
+} from "@/lib/harmony/code/mason-branch-wall";
+import {
   appendMasonLedgerEvent,
   buildMasonClosedLoopIdempotencyKey,
   buildMasonLedgerIdempotencyKey,
@@ -407,6 +411,13 @@ export async function handleMasonEngineeringMessage(input: MasonEngineeringMessa
       return proposal && proposal.fileChanges.length ? proposal.fileChanges : null;
     },
     commitFile: async ({ branch, path, content, message }) => {
+      // Structural branch wall (Divergence Round, audit D-1): the closed
+      // loop's repair commits go through this adapter, not the runtime
+      // executor, so the wall is enforced here too — a correction may
+      // only ever land on the run's own mason/* branch.
+      if (!isMasonWorkingBranch(branch)) {
+        return { ok: false, commitSha: null, error: masonBranchWallRefusal(branch) };
+      }
       const result = await runConnectorCapability(
         input.userId,
         "github",
