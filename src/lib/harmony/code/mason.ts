@@ -304,33 +304,40 @@ export function getMasonCapabilityRegistry(): MasonCapability[] {
 
 export const MASON_CAPABILITIES: readonly MasonCapability[] = getMasonCapabilityRegistry();
 
+// Keyword matching is word-boundary based (see includesAny), so regular
+// plural forms are listed explicitly next to their singulars: under the old
+// substring matching "apis" matched "api" and "secrets" matched "secret";
+// the plurals carry the same engineering signal and are kept as keywords in
+// their own right. Accidental substrings inside unrelated words ("ios" in
+// "aios", "ci" in "decide", "pr" in "production") are NOT keywords and no
+// longer match.
 const TASK_CATEGORY_KEYWORDS: Record<MasonTaskCategory, readonly string[]> = {
-  website: ["website", "site", "homepage", "marketing page"],
-  landing_page: ["landing page", "sales page"],
-  web_app: ["web app", "app", "frontend", "react", "next.js", "nextjs", "component", "page"],
-  mobile_app: ["mobile app", "ios", "android", "react native", "expo"],
-  desktop_app: ["desktop app", "electron", "mac app", "windows app"],
-  saas_platform: ["saas", "platform", "tenant", "subscription", "workspace"],
-  api: ["api", "endpoint", "route", "server action", "webhook"],
-  backend_service: ["backend", "service", "worker", "queue", "server"],
-  database: ["database", "db", "supabase", "migration", "table", "column", "rls", "index"],
-  ai_system: ["ai system", "llm", "model", "prompt", "inference", "rag"],
-  ai_agent: ["ai agent", "agent", "workforce member"],
-  aios_module: ["aios module", "harmony", "julius", "auditor", "workforce", "objective"],
-  codebase: ["code", "repo", "repository", "github", "branch", "pull request", "pr", "typescript"],
-  integration: ["integration", "connector", "oauth", "provider"],
-  automation: ["automation", "script", "job", "cron", "workflow"],
-  infrastructure: ["infrastructure", "config", "environment", "vercel", "deployment", "ci", "build"],
-  devops: ["devops", "release", "pipeline", "ops"],
-  ci_cd: ["ci/cd", "ci", "cd", "github actions", "workflow"],
-  testing: ["test", "testing", "qa", "vitest", "eslint", "typecheck", "regression"],
-  documentation: ["documentation", "docs", "readme", "runbook"],
-  bug_fix: ["bug", "fix", "error", "failure", "broken", "regression"],
+  website: ["website", "site", "sites", "homepage", "marketing page"],
+  landing_page: ["landing page", "landing pages", "sales page", "sales pages"],
+  web_app: ["web app", "web apps", "app", "apps", "frontend", "react", "next.js", "nextjs", "component", "components", "page", "pages"],
+  mobile_app: ["mobile app", "mobile apps", "ios", "android", "react native", "expo"],
+  desktop_app: ["desktop app", "desktop apps", "electron", "mac app", "mac apps", "windows app", "windows apps"],
+  saas_platform: ["saas", "platform", "tenant", "tenants", "subscription", "subscriptions", "workspace", "workspaces"],
+  api: ["api", "apis", "endpoint", "endpoints", "route", "routes", "server action", "server actions", "webhook", "webhooks"],
+  backend_service: ["backend", "service", "services", "worker", "workers", "queue", "queues", "server", "servers"],
+  database: ["database", "db", "supabase", "migration", "migrations", "table", "tables", "column", "columns", "rls", "index", "indexes"],
+  ai_system: ["ai system", "ai systems", "llm", "model", "models", "prompt", "prompts", "inference", "rag"],
+  ai_agent: ["ai agent", "ai agents", "agent", "agents", "workforce member", "workforce members"],
+  aios_module: ["aios module", "harmony", "julius", "auditor", "workforce", "objective", "objectives"],
+  codebase: ["code", "repo", "repos", "repository", "repositories", "github", "branch", "branches", "pull request", "pull requests", "pr", "typescript"],
+  integration: ["integration", "integrations", "connector", "connectors", "oauth", "provider", "providers"],
+  automation: ["automation", "script", "scripts", "job", "jobs", "cron", "workflow", "workflows"],
+  infrastructure: ["infrastructure", "config", "configs", "environment", "environments", "vercel", "deployment", "deployments", "ci", "build", "builds"],
+  devops: ["devops", "release", "releases", "pipeline", "pipelines", "ops"],
+  ci_cd: ["ci/cd", "ci", "cd", "github actions", "workflow", "workflows"],
+  testing: ["test", "tests", "testing", "qa", "vitest", "eslint", "typecheck", "regression"],
+  documentation: ["documentation", "docs", "readme", "runbook", "runbooks"],
+  bug_fix: ["bug", "bugs", "fix", "error", "errors", "failure", "failures", "broken", "regression"],
   refactor: ["refactor", "cleanup", "technical debt", "simplify"],
-  deployment: ["deploy", "deployment", "release", "preview", "production readiness"],
+  deployment: ["deploy", "deployment", "deployments", "release", "releases", "preview", "production readiness"],
   architecture: ["architecture", "system design", "technical design"],
   performance: ["performance", "latency", "slow", "optimize", "speed"],
-  security: ["security", "csp", "token", "secret", "auth", "authorization", "permission"],
+  security: ["security", "csp", "token", "tokens", "secret", "secrets", "auth", "authorization", "permission", "permissions"],
 };
 
 const APPROVAL_KEYWORDS = [
@@ -339,23 +346,50 @@ const APPROVAL_KEYWORDS = [
   "merge",
   "production",
   "deploy",
+  "deployment",
+  "deployments",
   "database",
   "migration",
+  "migrations",
   "secret",
+  "secrets",
   "token",
+  "tokens",
   "security",
   "delete",
   "remove",
   "destructive",
   "environment",
+  "environments",
 ] as const;
 
 function normalize(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9.+#]+/g, " ").trim();
 }
 
+function tokenize(text: string): string[] {
+  return normalize(text)
+    .split(" ")
+    .map((token) => token.replace(/^\.+|\.+$/g, ""))
+    .filter((token) => token.length > 0);
+}
+
 function includesAny(text: string, keywords: readonly string[]): boolean {
-  return keywords.some((keyword) => text.includes(normalize(keyword)));
+  // Word-boundary matching: a keyword counts only when its token sequence
+  // appears verbatim in the text's token sequence — never as a substring
+  // inside a longer word ("ios" in "aios", "ci" in "decide", "pr" in
+  // "production" no longer count). normalize() collapses separator runs to
+  // single spaces but preserves "." (for tokens like "next.js"), so edge
+  // dots are trimmed per token: "webhook." at the end of a sentence is the
+  // token "webhook", while the internal dot in "next.js" is untouched.
+  // Multi-word keywords ("landing page", "ci cd" from "ci/cd") match as
+  // consecutive token sequences.
+  const tokens = tokenize(text);
+  return keywords.some((keyword) => {
+    const needle = tokenize(keyword);
+    if (needle.length === 0 || needle.length > tokens.length) return false;
+    return tokens.some((_, start) => needle.every((token, offset) => tokens[start + offset] === token));
+  });
 }
 
 export function isMasonFounderOnly(): boolean {
