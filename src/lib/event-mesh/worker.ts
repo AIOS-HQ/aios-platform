@@ -10,7 +10,15 @@ import type { EventMesh, EventMeshConsumer, EventMeshWorkerOptions, HealthResult
 const DEFAULT_WORKER_OPTIONS: EventMeshWorkerOptions = {
   workerId: process.env.AIOS_EVENT_MESH_WORKER_ID ?? `worker-${process.pid}`,
   concurrency: Number(process.env.AIOS_EVENT_MESH_WORKER_CONCURRENCY ?? 4),
-  handlerTimeoutMs: Number(process.env.AIOS_EVENT_MESH_HANDLER_TIMEOUT_MS ?? 30000),
+  // Aligned with the canonical workforce envelope timeout
+  // (DEFAULT_ENVELOPE_TIMEOUT_MS = 5 min in harmony/agents/a2a.ts): the
+  // previous 30s default cut handlers off at a tenth of the envelope's own
+  // budget, and a legitimate Auditor sweep (governance sweep + audit +
+  // proactive watch) routinely runs longer than 30s — on Service Bus the
+  // delivery is already settled by then, so the timed-out handler's
+  // completion write-back was lost with no redelivery. Env override
+  // unchanged.
+  handlerTimeoutMs: Number(process.env.AIOS_EVENT_MESH_HANDLER_TIMEOUT_MS ?? 300000),
   shutdownTimeoutMs: Number(process.env.AIOS_EVENT_MESH_SHUTDOWN_TIMEOUT_MS ?? 10000),
 };
 

@@ -740,6 +740,68 @@ async function dispatchToWorkerRuntime(message: AgentMessage, event: EventDelive
   };
 }
 
+/**
+ * Write the terminal Activity event for a finished dispatch DIRECTLY, in
+ * the handler, before respondToTask runs.
+ *
+ * Why this exists (Service Bus write-back gap, found live 2026-12-30):
+ * handleWorkforceTaskCreated acknowledges the delivery BEFORE execution —
+ * on Service Bus that is receiver.completeMessage(), an irreversible
+ * delete. The only "X completed" Activity write used to live at the END of
+ * respondToTask (a2a.ts), after two Julius writes and a skill-learning
+ * pass, and neither this handler nor the Service Bus adapter caught a
+ * failure there — so any post-ack failure or handler-timeout rejection
+ * lost the completion permanently: no redelivery (already completed), no
+ * retry, no dead-letter, and no Activity row, even though the work itself
+ * (e.g. the Auditor sweep) had run and its Julius report had regenerated.
+ * On the Postgres transport the same failure was recoverable — ack/nack
+ * are delivery-row updates and the Postgres adapter catches handler errors
+ * and nacks the row back to retry — which is why the gap only appeared
+ * after the Service Bus switch. Writing the row here first, and telling
+ * respondToTask not to write it a second time, makes the completion
+ * materialize in activity_events regardless of what the best-effort
+ * response chain does afterwards. The summary format matches
+ * respondToTask's exactly ("<Agent> completed: <subject>").
+ */
+async function emitTerminalActivity(input: {
+  userId: string;
+  companyId: string;
+  agentName: string;
+  status: "completed" | "blocked";
+  subject: string;
+  messageId: string;
+}): Promise<void> {
+  await emitActivity({
+    userId: input.userId,
+    companyId: input.companyId,
+    actorType: "agent",
+    kind: input.status === "blocked" ? "system" : "agent_action",
+    summary: `${input.agentName} ${input.status}: ${input.subject}`,
+    refType: "agent_message",
+    refId: input.messageId,
+  });
+}
+
+/**
+ * respondToTask after the terminal Activity row is already written: a
+ * failure in its best-effort chain (Julius, skills, reflection, publishes)
+ * must never take the dispatch's recorded outcome down with it, so it is
+ * logged and swallowed here — the envelope state transition that follows
+ * each call site still records the terminal state on the message itself.
+ */
+async function respondToTaskAfterActivity(
+  params: Parameters<typeof respondToTask>[0],
+): Promise<void> {
+  try {
+    await respondToTask({ ...params, emitActivity: false });
+  } catch (error) {
+    console.error(
+      "[event-mesh/workforce] respondToTask failed after terminal activity write",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
 export async function handleWorkforceTaskCreated(delivery: EventDelivery): Promise<void> {
   const { event } = delivery;
   const userId = event.userId;
@@ -871,7 +933,15 @@ export async function handleWorkforceTaskCreated(delivery: EventDelivery): Promi
   const outcome = await dispatchToWorkerRuntime(message, event, executionId);
 
   if (outcome.kind === "completed") {
-    await respondToTask({
+    await emitTerminalActivity({
+      userId,
+      companyId: event.companyId,
+      agentName: target.name,
+      status: "completed",
+      subject: message.subject,
+      messageId: message.id,
+    });
+    await respondToTaskAfterActivity({
       userId,
       companyId: event.companyId,
       parentId: message.id,
@@ -893,7 +963,15 @@ export async function handleWorkforceTaskCreated(delivery: EventDelivery): Promi
   }
 
   if (outcome.kind === "escalated") {
-    await respondToTask({
+    await emitTerminalActivity({
+      userId,
+      companyId: event.companyId,
+      agentName: getAiosAgent("harmony")?.name ?? "harmony",
+      status: "blocked",
+      subject: message.subject,
+      messageId: message.id,
+    });
+    await respondToTaskAfterActivity({
       userId,
       companyId: event.companyId,
       parentId: message.id,
@@ -913,7 +991,15 @@ export async function handleWorkforceTaskCreated(delivery: EventDelivery): Promi
         ? "blocked"
         : "failed";
 
-  await respondToTask({
+  await emitTerminalActivity({
+    userId,
+    companyId: event.companyId,
+    agentName: target.name,
+    status: "blocked",
+    subject: message.subject,
+    messageId: message.id,
+  });
+  await respondToTaskAfterActivity({
     userId,
     companyId: event.companyId,
     parentId: message.id,

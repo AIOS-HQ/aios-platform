@@ -559,6 +559,16 @@ export async function respondToTask(params: {
   fromAgent: string;
   outcome: string;
   status?: "completed" | "blocked";
+  /**
+   * Set false when the caller has already written the completion/blocked
+   * Activity event itself (the Event Mesh workforce handler does this
+   * BEFORE calling respondToTask, because on the Service Bus transport the
+   * delivery is already settled by then and any failure in this function's
+   * later best-effort steps — Julius writes, skill learning, reflection,
+   * mesh publishes — would otherwise take the Activity row down with it).
+   * Defaults to true so every other caller keeps the historical behavior.
+   */
+  emitActivity?: boolean;
 }): Promise<AgentMessage | null> {
   const outcome = params.outcome.trim();
   if (!outcome) return null;
@@ -652,17 +662,19 @@ export async function respondToTask(params: {
     console.error("[a2a] learnCompanySkill", e);
   }
 
-  await emitActivity({
-    userId: params.userId,
-    companyId: params.companyId,
-    actorType: "agent",
-    kind: finalStatus === "blocked" ? "system" : "agent_action",
-    summary: `${agentName(params.fromAgent)} ${
-      finalStatus === "blocked" ? "blocked" : "completed"
-    }: ${parent.subject}`,
-    refType: "agent_message",
-    refId: parent.id,
-  });
+  if (params.emitActivity !== false) {
+    await emitActivity({
+      userId: params.userId,
+      companyId: params.companyId,
+      actorType: "agent",
+      kind: finalStatus === "blocked" ? "system" : "agent_action",
+      summary: `${agentName(params.fromAgent)} ${
+        finalStatus === "blocked" ? "blocked" : "completed"
+      }: ${parent.subject}`,
+      refType: "agent_message",
+      refId: parent.id,
+    });
+  }
 
   // Event-driven executive reflection: a delegation outcome is a meaningful
   // execution event. Best-effort and fail-open (never blocks the response);

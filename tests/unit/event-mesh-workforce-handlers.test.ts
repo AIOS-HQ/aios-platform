@@ -242,6 +242,11 @@ describe("Event Mesh workforce handlers", () => {
     delete process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION;
   });
 
+  // NOTE (SB write-back fix): the first Auditor dispatch in this file pays
+  // the dynamic-import cost of the proactive-watch module graph, which
+  // exceeds vitest's 5s default on this VM (measured ~6.4s solo) — the
+  // Auditor tests below carry an explicit 20s timeout so a slow import
+  // cannot time out mid-handler and bleed state into the next test.
   it("executes Auditor through its governance sweep runtime", async () => {
     process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION = "true";
     const { handleWorkforceTaskCreated } = await import("@/lib/event-mesh/workforce-handlers");
@@ -255,7 +260,48 @@ describe("Event Mesh workforce handlers", () => {
     expect(String(state.responses[0]?.outcome)).toContain("posture=attention");
     expect(String(state.responses[0]?.outcome)).toContain("remediations=2");
     expect(String(state.responses[0]?.outcome)).not.toContain("unsupported_runtime");
-  });
+  }, 20000);
+
+  it("writes the completion Activity event itself, before respondToTask (Service Bus write-back)", async () => {
+    process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION = "true";
+    const { handleWorkforceTaskCreated } = await import("@/lib/event-mesh/workforce-handlers");
+    const d = delivery();
+
+    await handleWorkforceTaskCreated(d);
+
+    // The handler materializes "Auditor completed: <subject>" in
+    // activity_events directly (same summary respondToTask historically
+    // produced), and respondToTask is told not to write it a second time.
+    expect(state.activities).toHaveLength(1);
+    expect(state.activities[0]).toMatchObject({
+      userId: "user-1",
+      companyId: "company-1",
+      actorType: "agent",
+      kind: "agent_action",
+      summary: "Auditor completed: Inspect readiness",
+      refType: "agent_message",
+      refId: "message-1",
+    });
+    expect(state.responses).toHaveLength(1);
+    expect(state.responses[0]).toMatchObject({ status: "completed", emitActivity: false });
+  }, 20000);
+
+  it("keeps the completion Activity event when respondToTask fails after the dispatch", async () => {
+    process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION = "true";
+    const a2a = await import("@/lib/harmony/agents/a2a");
+    (a2a.respondToTask as unknown as { mockRejectedValueOnce: (e: Error) => void })
+      .mockRejectedValueOnce(new Error("julius_unavailable"));
+    const { handleWorkforceTaskCreated } = await import("@/lib/event-mesh/workforce-handlers");
+    const d = delivery();
+
+    // On Service Bus the delivery is already settled (completeMessage)
+    // before execution, so a respondToTask failure cannot be retried —
+    // the handler must neither throw nor lose the completion row.
+    await expect(handleWorkforceTaskCreated(d)).resolves.toBeUndefined();
+    expect(state.activities).toHaveLength(1);
+    expect(String(state.activities[0]?.summary)).toBe("Auditor completed: Inspect readiness");
+    expect(JSON.stringify(state.updates)).toContain("completed");
+  }, 20000);
 
   it("executes Atlas through the Julius stewardship runtime", async () => {
     process.env.AIOS_EVENT_MESH_WORKFORCE_EXECUTION = "true";

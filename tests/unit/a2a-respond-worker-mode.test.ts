@@ -84,8 +84,10 @@ vi.mock("@/lib/company-skills/utilization", () => ({
   recordSkillConsultation: async () => undefined,
 }));
 
+const emitActivityMock = vi.hoisted(() => vi.fn(async () => undefined));
+
 vi.mock("@/lib/harmony/os/events", () => ({
-  emitActivity: async () => undefined,
+  emitActivity: emitActivityMock,
 }));
 
 vi.mock("@/lib/julius/wiring", () => ({
@@ -174,6 +176,38 @@ describe("respondToTask client resolution (Fix Round 5)", () => {
     const parent = state.messages.find((message) => message.id === "parent-1");
     expect(parent?.status).toBe("completed");
     expect(parent?.outcome).toBe("Sweep complete: posture ok.");
+  });
+
+  it("skips its own Activity write when the caller already wrote it (emitActivity: false)", async () => {
+    process.env.AIOS_EVENT_MESH_WORKER = "true";
+    emitActivityMock.mockClear();
+    const { respondToTask } = await import("@/lib/harmony/agents/a2a");
+    const skipped = await respondToTask({
+      userId: "user-1",
+      companyId: "company-1",
+      parentId: "parent-1",
+      fromAgent: "auditor",
+      outcome: "Sweep complete: posture ok.",
+      status: "completed",
+      emitActivity: false,
+    });
+    expect(skipped).not.toBeNull();
+    expect(emitActivityMock).not.toHaveBeenCalled();
+
+    emitActivityMock.mockClear();
+    const written = await respondToTask({
+      userId: "user-1",
+      companyId: "company-1",
+      parentId: "parent-1",
+      fromAgent: "auditor",
+      outcome: "Sweep complete: posture ok.",
+      status: "completed",
+    });
+    expect(written).not.toBeNull();
+    expect(emitActivityMock).toHaveBeenCalledTimes(1);
+    expect(emitActivityMock).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: "Auditor completed: Run the governance sweep" }),
+    );
   });
 
   it("still resolves the cookie client in request mode (and surfaces its throw)", async () => {

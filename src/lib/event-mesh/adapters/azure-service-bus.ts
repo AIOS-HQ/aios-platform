@@ -375,7 +375,27 @@ export class AzureServiceBusEventMesh implements EventMesh {
             },
           };
 
-          await consumer.handler(delivery);
+          try {
+            await consumer.handler(delivery);
+          } catch (error) {
+            // Parity with the Postgres adapter, whose handleClaimed catches
+            // handler errors and nacks the delivery row back to retry. On
+            // Service Bus there is no equivalent recovery once the handler
+            // has settled the message (acknowledge() is completeMessage —
+            // an irreversible delete), so a post-settlement handler failure
+            // cannot be retried or dead-lettered from here; what it must
+            // never be is silent. Log it with the envelope identity so the
+            // lost/failed delivery is visible in the worker log stream
+            // instead of surfacing only as a missing downstream write
+            // (the 2026-12-30 completion write-back gap looked exactly
+            // like an idle mesh).
+            console.error("[event-mesh/azure-service-bus] handler error", {
+              consumerName: consumer.consumerName,
+              eventId: envelope.eventId,
+              eventType: envelope.eventType,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
         },
         processError: async (args) => {
           // Never swallow receiver errors silently: a dead receiver with no
