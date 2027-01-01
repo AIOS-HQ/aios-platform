@@ -317,7 +317,7 @@ function computeHealth(r: HealthRow): ConnectorHealth {
     recommendedAction = "Reconnect — no access token is stored.";
   } else if (!encrypted) {
     state = "plaintext_token";
-    recommendedAction = "Run the token-encryption backfill (POST /api/admin/encrypt-tokens).";
+    recommendedAction = "Run the token-encryption backfill from Settings → Diagnostics (admin only; follow the key-sequencing steps shown there).";
   } else if (isExpired && refreshable) {
     state = "expired_refreshable";
     recommendedAction = "None — access token expired but will auto-refresh on next use.";
