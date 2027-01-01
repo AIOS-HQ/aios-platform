@@ -134,8 +134,6 @@ export const CONNECTORS: ConnectorDef[] = [
       { id: "migration_verification", mode: "read" },
       { id: "public_table_inspection", mode: "read" },
       { id: "rls_diagnostics", mode: "read" },
-      { id: "monitor_database_health", mode: "read" },
-      { id: "destroy_database", mode: "write", risk: "destructive" },
     ],
   },
   // ---- Content Engine -----------------------------------------------------
