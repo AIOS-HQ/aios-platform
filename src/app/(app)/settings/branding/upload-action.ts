@@ -46,7 +46,7 @@ export async function resolveUploadUrl(path: string): Promise<string | null> {
  * "attachment" is deliberately absent — chat attachments are not branding
  * state and keep the previous behaviour (signed URL only, nothing stored).
  */
-export const BRANDING_PATH_COLUMNS: Partial<Record<UploadCategory, string>> = {
+const BRANDING_PATH_COLUMNS: Partial<Record<UploadCategory, string>> = {
   profile: "profile_photo_path",
   "company-logo": "company_logo_path",
   "company-banner": "company_banner_path",
