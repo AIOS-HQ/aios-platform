@@ -49,6 +49,25 @@ export function isTokenEncryptionEnabled(): boolean {
   return getKey() !== null;
 }
 
+/**
+ * Non-sensitive fingerprint of the configured key: the first 12 hex
+ * characters of the SHA-256 of the RESOLVED key bytes (the exact bytes
+ * AES uses, after base64/hex/derivation normalization in getKey). Two
+ * runtimes holding the same key produce the same fingerprint even if
+ * their env values are encoded differently (base64 vs hex); different
+ * keys produce different fingerprints. The key itself is never exposed,
+ * logged, or returned — 48 bits of a keyed-bytes hash identifies the
+ * key for comparison purposes without weakening it. Returns null when
+ * no usable key is configured. Used by the Diagnostics backfill panel
+ * to prove the worker holds the SAME key before any backfill runs
+ * (audit remediation item 2 follow-up, 2027-01-01).
+ */
+export function getTokenEncryptionKeyFingerprint(): string | null {
+  const key = getKey();
+  if (!key) return null;
+  return crypto.createHash("sha256").update(key).digest("hex").slice(0, 12);
+}
+
 /** True when a stored value is already in the versioned encrypted format. */
 export function isEncrypted(value: string | null | undefined): boolean {
   return typeof value === "string" && value.startsWith(PREFIX);

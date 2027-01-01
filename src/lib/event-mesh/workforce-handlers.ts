@@ -1028,9 +1028,14 @@ export async function handleApprovalResolved(delivery: EventDelivery): Promise<v
   await delivery.acknowledge();
 }
 
+/** The workforce consumer's checkpoint identity (env-overridable). */
+export function getWorkforceConsumerName(): string {
+  return process.env.AIOS_EVENT_MESH_WORKFORCE_CONSUMER ?? "aios-workforce-dispatcher";
+}
+
 export function createWorkforceEventConsumer(): EventMeshConsumer {
   return {
-    consumerName: process.env.AIOS_EVENT_MESH_WORKFORCE_CONSUMER ?? "aios-workforce-dispatcher",
+    consumerName: getWorkforceConsumerName(),
     eventTypes: ["workforce.task.created", "approval.resolved"],
     concurrency: Number(process.env.AIOS_EVENT_MESH_WORKFORCE_CONCURRENCY ?? 2),
     retryPolicy: { maximumAttempts: 5, initialDelayMs: 1000, backoffMultiplier: 2, maximumDelayMs: 30000 },
