@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { CheckCircle2, XCircle } from "lucide-react";
+import { CheckCircle2, KeyRound, XCircle } from "lucide-react";
 import { requireUser } from "@/lib/auth/user";
 import { currentUserIsAdmin } from "@/lib/auth/roles";
 import { getConnectionSecret } from "@/lib/integrations/secrets";
@@ -18,6 +18,9 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { DisconnectButton } from "@/components/integrations/disconnect-button";
+import { TokenEncryptionBackfill } from "@/components/integrations/token-encryption-backfill";
+import { getTokenEncryptionKeyFingerprint, isTokenEncryptionEnabled } from "@/lib/crypto/tokens";
+import { getWorkerTokenEncryptionKeyReport } from "@/lib/crypto/worker-key-report";
 import { ConnectKeyForm } from "@/components/integrations/connect-key-form";
 import {
   ExecutiveList,
@@ -47,6 +50,7 @@ export default async function DiagnosticsPage() {
   const readiness = isAdmin
     ? await runProductionReadiness(user.id, await getConnectionSecret(user.id, "supabase"))
     : null;
+  const workerKeyReport = isAdmin ? await getWorkerTokenEncryptionKeyReport() : null;
 
   const sections: Section[] = [
     { provider: "supabase", name: "Supabase", result: supabase, accountPlaceholder: "project-ref" },
@@ -103,6 +107,25 @@ export default async function DiagnosticsPage() {
                   </ExecutiveList>
                 </div>
               ))}
+              </CardContent>
+            </Card>
+          </ExecutiveSection>
+        ) : null}
+
+        {isAdmin ? (
+          <ExecutiveSection
+            icon={KeyRound}
+            title={t("tokenEncryption.title")}
+            description={t("tokenEncryption.subtitle")}
+          >
+            <Card>
+              <CardContent className="p-5">
+                <TokenEncryptionBackfill
+                  encryptionEnabled={isTokenEncryptionEnabled()}
+                  webFingerprint={getTokenEncryptionKeyFingerprint()}
+                  workerFingerprint={workerKeyReport?.fingerprint ?? null}
+                  workerReportedAt={workerKeyReport?.reportedAt ?? null}
+                />
               </CardContent>
             </Card>
           </ExecutiveSection>

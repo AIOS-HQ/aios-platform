@@ -447,6 +447,13 @@
     "gate": {
       "title": "Upgrade to unlock this area",
       "body": "Your current access does not include this part of Harmony. Review launch options below and request access."
+    },
+    "live": {
+      "subtitle": "Choose the plan that fits how you work. Paid plans are billed through Stripe and unlock their Harmony hubs immediately.",
+      "trialNote": "Every paid plan starts with a 14-day free trial. No charge until the trial ends.",
+      "hubsNote": "Plans unlock progressively: Starter opens the Personal Hub, Professional adds the Business Hub, and Business adds the Harmony Hub. Manage or cancel anytime from your billing settings.",
+      "checkoutCta": "Start 14-day free trial",
+      "checkoutCanceled": "Checkout canceled — no charge was made. Pick a plan whenever you're ready."
     }
   },
   "billing": {
@@ -604,7 +611,11 @@
       "communication": "Communication",
       "productivity": "Productivity",
       "data": "Data",
-      "social": "Social"
+      "social": "Social",
+      "business": "Business",
+      "storage": "Storage",
+      "ai": "AI",
+      "office_devices": "Office Devices"
     },
     "empty": {
       "title": "No connected accounts",
@@ -711,11 +722,40 @@
         "integration_vercel": "Vercel",
         "integration_stripe": "Stripe",
         "integration_email": "Email provider",
+        "integration_youtube_foundation": "YouTube foundation",
+        "integration_linkedin_publisher": "LinkedIn publisher",
+        "integration_x_publisher": "X publisher",
         "integration_other": "Other integrations",
         "security_admin_gate": "Founder/admin gate",
         "security_token_encryption": "Token encryption",
         "security_csp": "CSP mode"
       }
+    },
+    "tokenEncryption": {
+      "title": "Token encryption backfill",
+      "subtitle": "One-time, admin-only: encrypt any integration tokens still stored in plaintext. Idempotent — safe to run again.",
+      "keyPresent": "TOKEN_ENCRYPTION_KEY is set in this runtime.",
+      "keyMissing": "TOKEN_ENCRYPTION_KEY is not set in this runtime — complete steps 1–3 first.",
+      "stepsTitle": "Run in this exact order",
+      "step1": "Generate ONE key (for example: openssl rand -base64 32) and store it durably in your password manager — if the key is lost, every stored token becomes unreadable and all connectors need a manual reconnect.",
+      "step2": "Place the SAME key in both places: the web app's TOKEN_ENCRYPTION_KEY environment variable and the worker's secret store.",
+      "step3": "Redeploy the web app and rebuild/restart the worker so both runtimes hold the key.",
+      "step4": "Compare the key fingerprints below: only when the worker fingerprint MATCHES the web fingerprint does the confirmation checkbox unlock — then confirm and run the backfill here.",
+      "step5": "Verify: stored tokens start with enc:v1:, GitHub/Vercel cards read healthy, and a Mason GitHub read succeeds from the worker.",
+      "warning": "Do not run the backfill before the worker holds the same key. Every consumer (web and worker) decrypts tokens through the same path, which returns nothing for encrypted values when the key is missing — encrypting first would break the worker's connector reads, including Mason's GitHub access, until the key is in place.",
+      "confirmLabel": "The worker has been rebuilt/restarted and already holds the same TOKEN_ENCRYPTION_KEY.",
+    "fingerprintWeb": "Key fingerprint (web)",
+    "fingerprintWorker": "Key fingerprint (worker)",
+    "fingerprintWorkerUnset": "no key set",
+    "fingerprintMatch": "Fingerprints match — the worker holds the same key.",
+    "fingerprintMismatch": "Fingerprints do NOT match — the worker holds a different key. Do not run the backfill.",
+    "fingerprintWorkerNoKey": "The worker reported it holds no key. Place the key in the worker secret store and rebuild/restart it (steps 2–3), then reload this page.",
+    "fingerprintNotReported": "The worker has not reported a fingerprint yet. It publishes one at startup — rebuild/restart the worker (step 3), then reload this page.",
+      "run": "Run backfill",
+      "running": "Encrypting…",
+      "doneToast": "Token-encryption backfill finished.",
+      "resultSummary": "Scanned {scanned} connections · encrypted {encrypted} · already encrypted {skipped} · failed {failed}.",
+      "errorGeneric": "The backfill could not be run. Check the key state above and try again."
     },
     "capabilities": {
       "db_health_check": "Database health",
@@ -1198,6 +1238,7 @@
     "autoThreshold": "Auto-execute threshold",
     "maxActionsPerHour": "Max actions / hour",
     "maxDelegationDepth": "Max delegation depth",
+    "proactiveDailyCap": "Proactive fixes / day (Mason)",
     "notifyOnMedium": "Notify on medium-risk auto actions",
     "save": "Save",
     "inherit": "Inherit",
@@ -1225,6 +1266,7 @@
       "agentThreshold": "Optional per-agent override. Inherit uses the global threshold; the most restrictive threshold wins.",
       "maxActionsPerHour": "Maximum autonomous actions allowed per hour across the global policy. 0 disables hourly autonomous execution.",
       "maxDelegationDepth": "Maximum nested agent handoffs allowed during an autonomous pass. 0 disables delegation chaining.",
+      "proactiveDailyCap": "Maximum proactive Mason fixes dispatched per day by the Round 19 watcher. Only proven fix shapes on non-protected paths are ever dispatched; everything else queues for the digest. 0 disables proactive dispatch.",
       "notifyOnMedium": "When enabled, medium-risk auto-executions are recorded as auto plus notified.",
       "killSwitch": "Stops all autonomy immediately regardless of mode, category, risk, or quota.",
       "lockdown": "Freezes autonomous execution for founder review while keeping audit visibility.",

@@ -30,6 +30,59 @@ export interface ChatMessage {
   created_at: string;
 }
 
+/**
+ * Retired runtime-status formats. Two generations of health probe wrote
+ * one-line verdicts into chat; neither exists anymore — the current
+ * probe (masonRuntimeHealth) writes outcomes to the execution ledger,
+ * not chat, and its summary has a different shape (see below). Rows in
+ * the retired formats are frozen verdicts that the agent page rendered
+ * as if current, contradicting the live certification card (audit
+ * remediation item 4, 2027-01-01; follow-up 2027-01-01). They are purged
+ * by migrations 20270101000000 (variant 1) and 20270101010000
+ * (variant 2); this predicate additionally hides any stragglers at
+ * render time.
+ *
+ * Variant 1 (July-era): "Mason runtime: blocked. GitHub=false,
+ * Vercel=true, Supabase=false, HyperAgent=false. GitHub integration
+ * disconnected." — identified by the Supabase=/HyperAgent= field pair,
+ * which no current code emits.
+ *
+ * Variant 2 (older probe, evidenced in git history — e.g. the summary
+ * template `Mason runtime blocked. GitHub=${health.github},
+ * Vercel=${health.vercel}, Harmony=${health.harmony}.`): every field
+ * is a bare boolean, e.g. "Mason runtime blocked. GitHub=false,
+ * Vercel=true, Harmony=true.", usually framed by the chat layer as
+ * "Mason runtime: blocked.\n<summary>". Identified STRUCTURALLY: the
+ * row opens with the "Mason runtime" status framing and carries at
+ * least three boolean field assignments from the retired field set.
+ *
+ * The CURRENT format can never match: its summary is "Mason runtime
+ * blocked. GitHub=<bool>, Vercel=<status> (<evidence tier>),
+ * Harmony=<bool>." — Vercel carries a status string plus a
+ * parenthesized evidence tier (never a bare boolean), leaving at most
+ * two boolean fields. Current-format rows recorded after a genuine
+ * founder chat request are conversation and stay visible.
+ */
+const RETIRED_BOOLEAN_FIELD =
+  /\b(?:GitHub|Vercel|Supabase|HyperAgent|Harmony)=(?:true|false)\b/g;
+const CURRENT_FORMAT_EVIDENCE_TIER = /\bVercel=[A-Za-z_]+ \(/;
+
+export function isRetiredRuntimeStatusMessage(content: string): boolean {
+  // Variant 1: both July-era markers must be present — the current
+  // format contains neither, and genuine conversation is unaffected.
+  if (content.includes("Supabase=") && content.includes("HyperAgent=")) {
+    return true;
+  }
+  // Variant 2: structural match only — status framing at the start of
+  // the row plus a run of boolean field assignments. Loose substring
+  // matching is deliberately NOT used, so prose that merely mentions
+  // these products (or quotes a fragment mid-message) stays visible.
+  if (!content.trimStart().startsWith("Mason runtime")) return false;
+  if (CURRENT_FORMAT_EVIDENCE_TIER.test(content)) return false;
+  const fields = content.match(RETIRED_BOOLEAN_FIELD);
+  return fields !== null && fields.length >= 3;
+}
+
 export async function listChatMessages(
   userId: string,
   agent: string,

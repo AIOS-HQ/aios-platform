@@ -11,6 +11,44 @@ export interface BackfillResult {
   failed: number;
 }
 
+/** Why a backfill run must be refused before it touches any row. */
+export type BackfillRefusal =
+  | "encryption_key_missing"
+  | "worker_key_unconfirmed"
+  | "worker_key_mismatch";
+
+/**
+ * Sequencing gate for the backfill (audit remediation item 2, 2027-01-01).
+ *
+ * Every token consumer — web AND the Azure worker (Mason's GitHub executor
+ * included) — reads stored tokens through decryptToken, which returns null
+ * for an `enc:v1:` value when TOKEN_ENCRYPTION_KEY is missing. Encrypting
+ * the stored rows before the worker holds the SAME key therefore breaks
+ * every worker-side connector read until the key is in place. The safe
+ * order is: generate ONE key → place it in the web env AND the worker
+ * secret store → rebuild/restart the worker → only then run the backfill.
+ * This gate refuses the run unless (a) the web runtime can see the key and
+ * (b) the operator explicitly confirms the worker already holds it.
+ *
+ * Follow-up (2027-01-01): the worker now reports its key fingerprint at
+ * startup (see worker-key-report.ts). When a report exists and its
+ * fingerprint PROVABLY differs from the web runtime's, the run is refused
+ * outright — a proven mismatch can never be overridden by the operator
+ * confirmation. A missing report (older worker build) is not a refusal:
+ * absence of proof is not proof of a mismatch, and the confirmation
+ * remains the gate, exactly as before.
+ */
+export function evaluateBackfillGate(input: {
+  encryptionEnabled: boolean;
+  workerKeyConfirmed: boolean;
+  workerFingerprintMatches?: boolean | null;
+}): BackfillRefusal | null {
+  if (!input.encryptionEnabled) return "encryption_key_missing";
+  if (input.workerFingerprintMatches === false) return "worker_key_mismatch";
+  if (!input.workerKeyConfirmed) return "worker_key_unconfirmed";
+  return null;
+}
+
 /**
  * One-time, idempotent backfill: encrypt any plaintext tokens already stored in
  * integration_connections. Safe to run repeatedly — already-encrypted values are
