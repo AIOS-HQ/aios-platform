@@ -24,7 +24,7 @@ function base(): string {
   // route exactly, so both derive from this same helper.
   const configured = process.env.NEXT_PUBLIC_APP_URL || env.siteUrl;
   if (process.env.NODE_ENV === "production") {
-    return (configured || "https://aios-platform-omega.vercel.app").replace(/\/$/, "");
+    return (configured || "https://aiosplatform.app").replace(/\/$/, "");
   }
   return (configured || "http://localhost:3000").replace(/\/$/, "");
 }

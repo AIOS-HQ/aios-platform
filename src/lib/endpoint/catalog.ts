@@ -119,7 +119,7 @@ export interface EndpointOperationResultMap {
 }
 
 /** Fixed HTTPS target for network.health. Part of the catalog, not a param. */
-export const NETWORK_HEALTH_TARGET = "https://aios-platform-omega.vercel.app";
+export const NETWORK_HEALTH_TARGET = "https://aiosplatform.app";
 
 /* ------------------------------------------------------------------ */
 /* Remediation results (repair plan §2.2 step 6)                       */
