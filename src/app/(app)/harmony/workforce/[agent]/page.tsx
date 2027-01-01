@@ -15,7 +15,8 @@ import { certifyWorkforceAgent, type WorkforceCertificationStatus } from "@/lib/
 import { getAgentPersona } from "@/lib/workforce/agent-personas";
 import { resolvePrimaryCompanyId } from "@/lib/julius/wiring";
 import { listAgentMessages } from "@/lib/harmony/agents/a2a";
-import { listChatMessages } from "@/lib/workforce/chat";
+import { isRetiredRuntimeStatusMessage, listChatMessages } from "@/lib/workforce/chat";
+import { masonRuntimeHealth } from "@/lib/harmony/code/mason-production-runtime";
 import { listObjectives } from "@/lib/workforce/objectives";
 import { listWorkItems } from "@/lib/workforce/work-queue";
 import { listRecommendations } from "@/lib/workforce/recommendations";
@@ -78,6 +79,17 @@ export default async function AgentProfilePage({
     listWorkItems(user.id, { companyId, agent }),
   ]);
   const certification = await certifyWorkforceAgent(def, { userId: user.id });
+  // Live runtime status for Mason, from the same probe the Executive
+  // runtime probes use — rendered next to the live certification so this
+  // page never again presents frozen chat-era verdicts as current
+  // status (audit remediation item 4).
+  const masonHealth = agent === "mason" ? await masonRuntimeHealth(user.id) : null;
+  const masonHealthCheckedAt = masonHealth
+    ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date())
+    : null;
+  // Hide any surviving retired-format status rows at render time; the
+  // purge migration removes them from storage.
+  const visibleChat = chat.filter((m) => !isRetiredRuntimeStatusMessage(m.content));
   const summary = (await getWorkforceSummary(user.id, companyId))[agent] ?? emptyAgentSummary();
 
   const queuedWork = work.filter((w) => w.status === "proposed" || w.status === "approved").length;
@@ -222,6 +234,20 @@ export default async function AgentProfilePage({
                   {certification.blockers[0]}
                 </div>
               ) : null}
+              {masonHealth ? (
+                <div className="rounded-md border bg-background/70 p-3 text-xs lg:col-span-3">
+                  <p className="text-sm font-semibold">Live runtime status</p>
+                  <ul className="mt-2 grid gap-1 text-muted-foreground">
+                    <li>- Overall: {masonHealth.healthStatus.replace(/_/g, " ")}</li>
+                    <li>- GitHub: {masonHealth.github ? "ready" : "not ready"}</li>
+                    <li>
+                      - Vercel: {masonHealth.vercel ? "ready" : "not ready"} — deployment{" "}
+                      {masonHealth.vercelStatus} ({masonHealth.vercelEvidenceTier.replace(/_/g, " ")})
+                    </li>
+                    <li>- Checked: {masonHealthCheckedAt} (live at page load, from masonRuntimeHealth — the same probe the Executive probes use)</li>
+                  </ul>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         </ExecutiveSection>
@@ -323,7 +349,7 @@ export default async function AgentProfilePage({
             <AgentChat
               agent={agent}
               agentName={def.name}
-              messages={chat.map((m) => ({ id: m.id, role: m.role, content: m.content }))}
+              messages={visibleChat.map((m) => ({ id: m.id, role: m.role, content: m.content }))}
             />
             </CardContent>
           </Card>

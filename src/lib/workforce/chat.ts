@@ -30,6 +30,24 @@ export interface ChatMessage {
   created_at: string;
 }
 
+/**
+ * Retired July-era runtime-status format. The health probe that produced
+ * lines like "Mason runtime: blocked. GitHub=false, Vercel=true,
+ * Supabase=false, HyperAgent=false. GitHub integration disconnected."
+ * no longer exists — the current probe (masonRuntimeHealth) has no
+ * Supabase/HyperAgent fields and writes outcomes to the execution
+ * ledger, not chat. Rows in this format are frozen verdicts that the
+ * agent page rendered as if current, contradicting the live
+ * certification card (audit remediation item 4, 2027-01-01). They are
+ * purged by migration 20270101000000; this predicate additionally hides
+ * any stragglers at render time. Both markers must be present — the
+ * current format contains neither, and genuine conversation is
+ * unaffected.
+ */
+export function isRetiredRuntimeStatusMessage(content: string): boolean {
+  return content.includes("Supabase=") && content.includes("HyperAgent=");
+}
+
 export async function listChatMessages(
   userId: string,
   agent: string,
