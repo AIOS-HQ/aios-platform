@@ -4,7 +4,9 @@ import { resolveWorkerSecretFromKeyVault } from "@/lib/azure/key-vault-secret";
 import { getEventMesh } from "@/lib/event-mesh/config";
 import { markEventMeshWorkerProcess } from "@/lib/event-mesh/workforce-client";
 import { initWorkerTelemetry } from "@/lib/telemetry/application-insights";
-import { createWorkforceEventConsumer } from "@/lib/event-mesh/workforce-handlers";
+import { createWorkforceEventConsumer, getWorkforceConsumerName } from "@/lib/event-mesh/workforce-handlers";
+import { getTokenEncryptionKeyFingerprint } from "@/lib/crypto/tokens";
+import { reportWorkerTokenEncryptionKeyFingerprint } from "@/lib/crypto/worker-key-report";
 import type { EventMesh, EventMeshConsumer, EventMeshWorkerOptions, HealthResult } from "@/lib/event-mesh/types";
 
 const DEFAULT_WORKER_OPTIONS: EventMeshWorkerOptions = {
@@ -100,5 +102,20 @@ export async function runEventMeshWorker(): Promise<void> {
   };
   process.once("SIGINT", () => void shutdown());
   process.once("SIGTERM", () => void shutdown());
-  console.info(`[event-mesh] worker ${worker.workerId} started`);
+  // Token-encryption key proof (audit remediation item 2 follow-up):
+  // publish this process's key fingerprint — never the key — on the
+  // workforce consumer's checkpoint row and in the startup log line, so
+  // the web Diagnostics panel can prove the worker holds the SAME
+  // TOKEN_ENCRYPTION_KEY as the web runtime before the backfill runs.
+  // The key can only change on rebuild/restart, so startup is the only
+  // moment a fresh report is needed. Fail-open: a failed report leaves
+  // the panel in its "not reported" state and never blocks startup.
+  const keyFingerprint = getTokenEncryptionKeyFingerprint();
+  void reportWorkerTokenEncryptionKeyFingerprint({
+    workerId: worker.workerId,
+    consumerName: getWorkforceConsumerName(),
+  });
+  console.info(
+    `[event-mesh] worker ${worker.workerId} started · token-encryption-key-fingerprint=${keyFingerprint ?? "unset"}`,
+  );
 }

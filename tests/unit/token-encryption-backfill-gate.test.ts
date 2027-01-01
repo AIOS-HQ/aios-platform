@@ -31,6 +31,43 @@ describe("evaluateBackfillGate", () => {
       evaluateBackfillGate({ encryptionEnabled: true, workerKeyConfirmed: true }),
     ).toBeNull();
   });
+
+  it("refuses a proven fingerprint mismatch even when confirmed", () => {
+    expect(
+      evaluateBackfillGate({
+        encryptionEnabled: true,
+        workerKeyConfirmed: true,
+        workerFingerprintMatches: false,
+      }),
+    ).toBe("worker_key_mismatch");
+  });
+
+  it("does not treat a missing worker report as a mismatch", () => {
+    expect(
+      evaluateBackfillGate({
+        encryptionEnabled: true,
+        workerKeyConfirmed: true,
+        workerFingerprintMatches: null,
+      }),
+    ).toBeNull();
+    expect(
+      evaluateBackfillGate({
+        encryptionEnabled: true,
+        workerKeyConfirmed: false,
+        workerFingerprintMatches: null,
+      }),
+    ).toBe("worker_key_unconfirmed");
+  });
+
+  it("allows the run when fingerprints match and the operator confirms", () => {
+    expect(
+      evaluateBackfillGate({
+        encryptionEnabled: true,
+        workerKeyConfirmed: true,
+        workerFingerprintMatches: true,
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("encrypt-tokens route enforces the gate", () => {
@@ -48,5 +85,12 @@ describe("encrypt-tokens route enforces the gate", () => {
 
   it("reads the workerKeyConfirmed confirmation from the request body", () => {
     expect(source).toContain("workerKeyConfirmed");
+  });
+
+  it("compares the worker's reported fingerprint server-side", () => {
+    expect(source).toContain("getWorkerTokenEncryptionKeyReport()");
+    expect(source).toContain("workerKeyFingerprintMatches(");
+    expect(source).toContain("getTokenEncryptionKeyFingerprint()");
+    expect(source).toContain("token_encryption_key_mismatch");
   });
 });

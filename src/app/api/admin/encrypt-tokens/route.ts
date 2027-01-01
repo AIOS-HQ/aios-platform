@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/user";
 import { currentUserIsAdmin } from "@/lib/auth/roles";
 import { backfillTokenEncryption, evaluateBackfillGate } from "@/lib/crypto/backfill";
-import { isTokenEncryptionEnabled } from "@/lib/crypto/tokens";
+import { getTokenEncryptionKeyFingerprint, isTokenEncryptionEnabled } from "@/lib/crypto/tokens";
+import {
+  getWorkerTokenEncryptionKeyReport,
+  workerKeyFingerprintMatches,
+} from "@/lib/crypto/worker-key-report";
 
 export const runtime = "nodejs";
 
@@ -33,10 +37,30 @@ export async function POST(request: Request) {
     workerKeyConfirmed = false;
   }
 
+  // Fingerprint proof (follow-up): when the worker has reported its key
+  // fingerprint at startup, compare it against this runtime's server-side
+  // — never against anything the caller sends. A proven mismatch refuses
+  // the run even with the operator confirmation; no report yet (older
+  // worker build) leaves the confirmation as the gate.
+  const workerReport = await getWorkerTokenEncryptionKeyReport();
   const refusal = evaluateBackfillGate({
     encryptionEnabled: isTokenEncryptionEnabled(),
     workerKeyConfirmed,
+    workerFingerprintMatches: workerKeyFingerprintMatches(
+      workerReport,
+      getTokenEncryptionKeyFingerprint(),
+    ),
   });
+  if (refusal === "worker_key_mismatch") {
+    return NextResponse.json(
+      {
+        error: "token_encryption_key_mismatch",
+        detail:
+          "The worker reported a TOKEN_ENCRYPTION_KEY fingerprint that does not match this runtime's key. Place the SAME key in the worker secret store, rebuild/restart the worker, and confirm the fingerprints match in Settings → Diagnostics before running the backfill.",
+      },
+      { status: 409 },
+    );
+  }
   if (refusal === "encryption_key_missing") {
     return NextResponse.json(
       {

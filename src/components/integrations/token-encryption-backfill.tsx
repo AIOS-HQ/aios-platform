@@ -19,20 +19,38 @@ interface BackfillResult {
 
 const STEP_KEYS = ["step1", "step2", "step3", "step4", "step5"] as const;
 
+type FingerprintState =
+  | "match"
+  | "mismatch"
+  | "not_reported"
+  | "worker_unset"
+  | "web_unset";
+
 /**
  * Admin-only trigger for the one-time token-encryption backfill
  * (POST /api/admin/encrypt-tokens), with the sequencing trap enforced in
- * the UI: the run button stays disabled until the encryption key is
- * present in this runtime AND the operator confirms the worker already
- * holds the same key. Encrypting first would make every stored token
+ * the UI: the confirmation checkbox — and therefore the run button —
+ * stays disabled until the worker's reported key fingerprint MATCHES
+ * this runtime's. Encrypting first would make every stored token
  * unreadable to the worker (Mason's GitHub access included), because all
  * consumers decrypt through decryptToken, which returns null without
- * the key. The endpoint enforces the same gate server-side.
+ * the key. The endpoint enforces the sequencing gate server-side and
+ * additionally refuses a proven fingerprint mismatch outright.
+ *
+ * Fingerprints are the first 12 hex chars of the SHA-256 of the
+ * resolved key bytes (see crypto/tokens) — safe to display; the key
+ * itself never reaches the client.
  */
 export function TokenEncryptionBackfill({
   encryptionEnabled,
+  webFingerprint,
+  workerFingerprint,
+  workerReportedAt,
 }: {
   encryptionEnabled: boolean;
+  webFingerprint: string | null;
+  workerFingerprint: string | null;
+  workerReportedAt: string | null;
 }) {
   const t = useTranslations("diagnostics");
   const router = useRouter();
@@ -40,6 +58,18 @@ export function TokenEncryptionBackfill({
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<BackfillResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const fingerprintState: FingerprintState =
+    workerReportedAt === null
+      ? "not_reported"
+      : workerFingerprint === null
+        ? "worker_unset"
+        : webFingerprint === null
+          ? "web_unset"
+          : workerFingerprint === webFingerprint
+            ? "match"
+            : "mismatch";
+  const fingerprintsMatch = fingerprintState === "match";
 
   async function run() {
     setRunning(true);
@@ -96,6 +126,44 @@ export function TokenEncryptionBackfill({
         </ol>
       </div>
 
+      <div className="space-y-2 rounded-lg border p-3">
+        <dl className="space-y-1 text-sm">
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-muted-foreground">{t("tokenEncryption.fingerprintWeb")}</dt>
+            <dd className="font-mono">{webFingerprint ?? "—"}</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-muted-foreground">{t("tokenEncryption.fingerprintWorker")}</dt>
+            <dd className="font-mono">
+              {workerReportedAt === null
+                ? "—"
+                : (workerFingerprint ?? t("tokenEncryption.fingerprintWorkerUnset"))}
+            </dd>
+          </div>
+        </dl>
+        {fingerprintState === "match" ? (
+          <p className="flex items-center gap-2 text-sm text-emerald-600">
+            <ShieldCheck className="size-4" aria-hidden="true" />
+            {t("tokenEncryption.fingerprintMatch")}
+          </p>
+        ) : fingerprintState === "mismatch" ? (
+          <p className="flex items-center gap-2 text-sm text-destructive">
+            <ShieldAlert className="size-4" aria-hidden="true" />
+            {t("tokenEncryption.fingerprintMismatch")}
+          </p>
+        ) : fingerprintState === "worker_unset" ? (
+          <p className="flex items-center gap-2 text-sm text-warning">
+            <ShieldAlert className="size-4" aria-hidden="true" />
+            {t("tokenEncryption.fingerprintWorkerNoKey")}
+          </p>
+        ) : fingerprintState === "not_reported" ? (
+          <p className="flex items-center gap-2 text-sm text-warning">
+            <ShieldAlert className="size-4" aria-hidden="true" />
+            {t("tokenEncryption.fingerprintNotReported")}
+          </p>
+        ) : null}
+      </div>
+
       <p className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
         {t("tokenEncryption.warning")}
       </p>
@@ -105,7 +173,7 @@ export function TokenEncryptionBackfill({
           id="worker-key-confirmed"
           checked={confirmed}
           onCheckedChange={(value) => setConfirmed(value === true)}
-          disabled={!encryptionEnabled}
+          disabled={!encryptionEnabled || !fingerprintsMatch}
         />
         <Label htmlFor="worker-key-confirmed" className="text-sm leading-snug">
           {t("tokenEncryption.confirmLabel")}
@@ -115,7 +183,7 @@ export function TokenEncryptionBackfill({
       <div>
         <Button
           onClick={run}
-          disabled={!encryptionEnabled || !confirmed || running}
+          disabled={!encryptionEnabled || !fingerprintsMatch || !confirmed || running}
         >
           {running ? (
             <>
