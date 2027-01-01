@@ -7,6 +7,7 @@ import { resolvePrimaryCompanyId } from "@/lib/julius/wiring";
 import { getEnvelope } from "@/lib/company/envelope";
 import { buildDigitalTwin } from "@/lib/company/digital-twin";
 import { getCompanyFinancialSnapshot, type FinancialSnapshot } from "@/lib/ledger";
+import { isFinancialSnapshotEmpty } from "@/lib/ledger/metrics";
 import { internalRuntimeHealthApi } from "@/lib/runtime/health-api";
 import type { ProbeScope, RuntimeProbeSummary } from "@/lib/runtime/probes/types";
 import {
@@ -71,6 +72,14 @@ export default async function ExecutiveDashboardPage() {
   const snap: FinancialSnapshot | null = fin;
   const cur = snap?.currency ?? "USD";
   const objectives = envelope?.objectives ?? [];
+  // Honest-state checks (audit remediation item 5): an all-null snapshot
+  // means the envelope's financial context was never populated — nothing
+  // in the product writes it yet — so the panel must say "not yet wired"
+  // rather than render a grid of dashes that reads as broken. The twin's
+  // department count has the same disease: it counts the envelope's
+  // departments, not the Companies page's own list.
+  const finEmpty = isFinancialSnapshotEmpty(snap);
+  const envelopeDepartmentsEmpty = (envelope?.departments?.length ?? 0) === 0;
 
   const runtimeScope: ProbeScope = {
     userId: user.id,
@@ -105,7 +114,25 @@ export default async function ExecutiveDashboardPage() {
       />
 
       <div className="flex flex-col gap-6 lg:max-w-5xl">
-        {/* Ledger KPIs */}
+        {/* Ledger KPIs — or the honest not-yet-wired state */}
+        {finEmpty ? (
+          <Card className="border-warning/30">
+            <CardContent className="p-5">
+              <p className="flex items-center gap-2 text-sm font-semibold">
+                <AlertTriangle className="size-4 text-warning" aria-hidden="true" />
+                Financials not yet wired
+              </p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                No figures have been entered or connected for this company. The Ledger computes
+                ARR, MRR, net burn, runway and NRR from the Company Context Envelope&rsquo;s
+                financial context — and nothing writes to it yet (no form, no connector, no
+                Stripe sync), so every figure is empty rather than zero. Figures will appear
+                here once financials are entered or connected; the follow-up is a
+                Company-Context form that saves them through the existing envelope write path.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
             <CardContent className="p-4">
@@ -136,6 +163,7 @@ export default async function ExecutiveDashboardPage() {
             </CardContent>
           </Card>
         </div>
+        )}
 
         <RuntimeDashboardSummary viewModel={runtimeViewModel} />
 
@@ -170,6 +198,13 @@ export default async function ExecutiveDashboardPage() {
               <span className="text-muted-foreground">Knowledge graph</span><span className="text-right font-medium">{twin?.graph.nodes ?? 0} / {twin?.graph.edges ?? 0}</span>
               <span className="text-muted-foreground">Objectives · priorities</span><span className="text-right font-medium">{twin?.direction.objectives ?? 0} · {twin?.direction.priorities ?? 0}</span>
             </CardContent>
+            {envelopeDepartmentsEmpty ? (
+              <p className="px-6 pb-4 text-xs text-muted-foreground">
+                Departments are counted from the Company Context Envelope, which has not been
+                populated yet — the 0 above does not reflect the departments shown on the
+                Companies page.
+              </p>
+            ) : null}
           </Card>
         </div>
 
