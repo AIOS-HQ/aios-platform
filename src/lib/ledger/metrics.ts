@@ -10,6 +10,39 @@ function num(v: number | undefined): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
+/**
+ * True when a snapshot carries no figures at all — every computed field
+ * is null. Nothing in the product writes the envelope's financialContext
+ * yet (no form, no connector, no sync), so an all-null snapshot means
+ * "not yet wired", NOT "all zeros". The Executive page uses this to
+ * label the panel honestly instead of rendering a grid of dashes
+ * (audit remediation item 5, 2027-01-01).
+ */
+export function isFinancialSnapshotEmpty(
+  snap: FinancialSnapshot | null | undefined,
+): boolean {
+  if (!snap) return true;
+  return (
+    snap.revenue === null &&
+    snap.expenses === null &&
+    snap.grossProfit === null &&
+    snap.netProfit === null &&
+    snap.grossMargin === null &&
+    snap.cashOnHand === null &&
+    snap.cashFlow === null &&
+    snap.burnRate === null &&
+    snap.runwayMonths === null &&
+    snap.mrr === null &&
+    snap.arr === null &&
+    snap.nrr === null &&
+    snap.churnRate === null &&
+    snap.cac === null &&
+    snap.ltv === null &&
+    snap.ltvCacRatio === null &&
+    snap.profitable === null
+  );
+}
+
 export function computeFinancialSnapshot(input: FinancialInput): FinancialSnapshot {
   const currency = input.currency ?? "USD";
   const revenue = num(input.revenue);
