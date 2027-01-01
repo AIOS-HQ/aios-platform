@@ -41,7 +41,11 @@ describe("Harmony production UI certification", () => {
   it("wires profile photo uploads into persistent private profile rendering", () => {
     expect(source("supabase/migrations/20260713010000_profile_photo_path.sql")).toContain("profile_photo_path");
     expect(source("src/types/database.ts")).toContain("profile_photo_path: string | null");
-    expect(source("src/app/(app)/settings/branding/upload-action.ts")).toContain("profile_photo_path: path");
+    // completeUpload persists via the BRANDING_PATH_COLUMNS mapping (profile →
+    // profile_photo_path, written as the computed key `[column]: path`) — the
+    // same mapping now also persists the company logo/banner paths.
+    expect(source("src/app/(app)/settings/branding/upload-action.ts")).toContain('profile: "profile_photo_path"');
+    expect(source("src/app/(app)/settings/branding/upload-action.ts")).toContain("[column]: path");
     expect(source("src/app/(app)/layout.tsx")).toContain("profilePhotoUrl");
     expect(source("src/components/app/user-menu.tsx")).toContain("AvatarImage");
   });

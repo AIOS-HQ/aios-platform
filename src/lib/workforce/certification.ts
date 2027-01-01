@@ -120,6 +120,47 @@ function vercelCapabilityImplemented(capability: string): boolean {
   return VERCEL_READ_CAPABILITIES.has(capability);
 }
 
+/**
+ * Mason's runtime contract names GitHub abilities in contract vocabulary
+ * (read_repo / write_repo / create_pr / merge_pr), while the GitHub connector
+ * catalog and the Universal Capability Runtime register the same abilities
+ * under catalog ids (list_repos, commit_file_to_branch, open_pull_request,
+ * merge_pull_request, …). Without a mapping, the two vocabularies never
+ * intersect and certification reported all four contract capabilities as
+ * missing — Mason "Blocked" — even with the connector connected and its
+ * handlers registered.
+ *
+ * A contract capability counts as implemented ONLY when every catalog
+ * capability that genuinely backs it appears in the provider-health
+ * implemented set (i.e. a runtime handler is registered for it). Nothing is
+ * granted by declaration alone: remove a backing handler and certification
+ * degrades again automatically.
+ *
+ * merge_pr is backed by merge_pull_request. That handler IS registered on
+ * the runtime, but the catalog marks it risk "approval" and the runtime
+ * enforces the approval gate before the handler runs; Mason's own write
+ * executor (lib/integrations/clients/github-write.ts) refuses
+ * merge_pull_request outright. So "implemented" here means the runtime can
+ * execute it under its governance gate — it does NOT make merging
+ * autonomously available to Mason, and it does not move the Founder merge
+ * gate (see the contract's "Unapproved merge" unsupported capability).
+ */
+const GITHUB_CONTRACT_CAPABILITY_SOURCES: Record<string, string[]> = {
+  read_repo: ["list_repos", "list_branches", "list_pull_requests", "list_issues"],
+  write_repo: ["commit_file_to_branch", "create_branch"],
+  create_pr: ["open_pull_request"],
+  merge_pr: ["merge_pull_request"],
+};
+
+export function githubContractCapabilityImplemented(
+  capability: string,
+  runtimeImplemented: ReadonlySet<string>,
+): boolean {
+  const sources = GITHUB_CONTRACT_CAPABILITY_SOURCES[capability];
+  if (!sources) return false;
+  return sources.every((source) => runtimeImplemented.has(source));
+}
+
 function dependencyEvidenceType(
   health: Awaited<ReturnType<typeof getProviderHealth>> | null,
 ): EvidenceType {
@@ -168,7 +209,8 @@ async function evaluateDependency(
     (capability) =>
       runtimeImplemented.has(capability) ||
       socialCapabilityImplemented(dependency.provider, capability) ||
-      (dependency.provider === "vercel" && vercelCapabilityImplemented(capability)),
+      (dependency.provider === "vercel" && vercelCapabilityImplemented(capability)) ||
+      (dependency.provider === "github" && githubContractCapabilityImplemented(capability, runtimeImplemented)),
   );
   const missingCapabilities = dependency.capabilities.filter((capability) => !implementedCapabilities.includes(capability));
   const blockers = [

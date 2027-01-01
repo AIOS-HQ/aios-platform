@@ -54,6 +54,12 @@ export function UploadButton({
         return;
       }
       const url = await completeUpload(category, ticket.path);
+      if (!url) {
+        // completeUpload returns null when the persist/verify step failed —
+        // never show "Uploaded" for an asset that was not durably stored.
+        setStatus("error");
+        return;
+      }
       setPreview(url);
       setStatus("done");
     } catch {
