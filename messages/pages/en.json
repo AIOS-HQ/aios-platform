@@ -731,6 +731,25 @@
         "security_csp": "CSP mode"
       }
     },
+    "tokenEncryption": {
+      "title": "Token encryption backfill",
+      "subtitle": "One-time, admin-only: encrypt any integration tokens still stored in plaintext. Idempotent — safe to run again.",
+      "keyPresent": "TOKEN_ENCRYPTION_KEY is set in this runtime.",
+      "keyMissing": "TOKEN_ENCRYPTION_KEY is not set in this runtime — complete steps 1–3 first.",
+      "stepsTitle": "Run in this exact order",
+      "step1": "Generate ONE key (for example: openssl rand -base64 32) and store it durably in your password manager — if the key is lost, every stored token becomes unreadable and all connectors need a manual reconnect.",
+      "step2": "Place the SAME key in both places: the web app's TOKEN_ENCRYPTION_KEY environment variable and the worker's secret store.",
+      "step3": "Redeploy the web app and rebuild/restart the worker so both runtimes hold the key.",
+      "step4": "Confirm the checkbox below and run the backfill here.",
+      "step5": "Verify: stored tokens start with enc:v1:, GitHub/Vercel cards read healthy, and a Mason GitHub read succeeds from the worker.",
+      "warning": "Do not run the backfill before the worker holds the same key. Every consumer (web and worker) decrypts tokens through the same path, which returns nothing for encrypted values when the key is missing — encrypting first would break the worker's connector reads, including Mason's GitHub access, until the key is in place.",
+      "confirmLabel": "The worker has been rebuilt/restarted and already holds the same TOKEN_ENCRYPTION_KEY.",
+      "run": "Run backfill",
+      "running": "Encrypting…",
+      "doneToast": "Token-encryption backfill finished.",
+      "resultSummary": "Scanned {scanned} connections · encrypted {encrypted} · already encrypted {skipped} · failed {failed}.",
+      "errorGeneric": "The backfill could not be run. Check the key state above and try again."
+    },
     "capabilities": {
       "db_health_check": "Database health",
       "migration_verification": "Migration verification",

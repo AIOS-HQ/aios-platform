@@ -731,6 +731,25 @@
         "security_csp": "Modo CSP"
       }
     },
+    "tokenEncryption": {
+      "title": "Cifrado retroactivo de tokens",
+      "subtitle": "Una sola vez, solo administradores: cifra cualquier token de integración que aún esté guardado en texto plano. Idempotente: se puede ejecutar de nuevo sin riesgo.",
+      "keyPresent": "TOKEN_ENCRYPTION_KEY está configurada en este entorno.",
+      "keyMissing": "TOKEN_ENCRYPTION_KEY no está configurada en este entorno: completa primero los pasos 1–3.",
+      "stepsTitle": "Ejecuta en este orden exacto",
+      "step1": "Genera UNA clave (por ejemplo: openssl rand -base64 32) y guárdala de forma duradera en tu gestor de contraseñas: si la clave se pierde, ningún token guardado podrá leerse y habrá que reconectar todo manualmente.",
+      "step2": "Coloca la MISMA clave en ambos lugares: la variable de entorno TOKEN_ENCRYPTION_KEY de la aplicación web y el almacén de secretos del worker.",
+      "step3": "Redespliega la aplicación web y reconstruye/reinicia el worker para que ambos entornos tengan la clave.",
+      "step4": "Marca la casilla de confirmación de abajo y ejecuta el cifrado aquí.",
+      "step5": "Verifica: los tokens guardados empiezan por enc:v1:, las tarjetas de GitHub/Vercel se leen saludables y una lectura de GitHub de Mason funciona desde el worker.",
+      "warning": "No ejecutes el cifrado antes de que el worker tenga la misma clave. Todos los consumidores (web y worker) descifran los tokens por la misma ruta, que no devuelve nada para valores cifrados cuando falta la clave: cifrar primero rompería las lecturas del worker, incluido el acceso de Mason a GitHub, hasta que la clave esté en su sitio.",
+      "confirmLabel": "El worker ya fue reconstruido/reiniciado y ya tiene la misma TOKEN_ENCRYPTION_KEY.",
+      "run": "Ejecutar cifrado",
+      "running": "Cifrando…",
+      "doneToast": "Cifrado retroactivo de tokens finalizado.",
+      "resultSummary": "Conexiones revisadas {scanned} · cifradas {encrypted} · ya cifradas {skipped} · fallidas {failed}.",
+      "errorGeneric": "No se pudo ejecutar el cifrado. Revisa el estado de la clave arriba e inténtalo de nuevo."
+    },
     "capabilities": {
       "db_health_check": "Estado de la base de datos",
       "migration_verification": "Verificación de migraciones",

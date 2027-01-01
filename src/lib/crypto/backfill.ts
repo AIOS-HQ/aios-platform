@@ -11,6 +11,31 @@ export interface BackfillResult {
   failed: number;
 }
 
+/** Why a backfill run must be refused before it touches any row. */
+export type BackfillRefusal = "encryption_key_missing" | "worker_key_unconfirmed";
+
+/**
+ * Sequencing gate for the backfill (audit remediation item 2, 2027-01-01).
+ *
+ * Every token consumer — web AND the Azure worker (Mason's GitHub executor
+ * included) — reads stored tokens through decryptToken, which returns null
+ * for an `enc:v1:` value when TOKEN_ENCRYPTION_KEY is missing. Encrypting
+ * the stored rows before the worker holds the SAME key therefore breaks
+ * every worker-side connector read until the key is in place. The safe
+ * order is: generate ONE key → place it in the web env AND the worker
+ * secret store → rebuild/restart the worker → only then run the backfill.
+ * This gate refuses the run unless (a) the web runtime can see the key and
+ * (b) the operator explicitly confirms the worker already holds it.
+ */
+export function evaluateBackfillGate(input: {
+  encryptionEnabled: boolean;
+  workerKeyConfirmed: boolean;
+}): BackfillRefusal | null {
+  if (!input.encryptionEnabled) return "encryption_key_missing";
+  if (!input.workerKeyConfirmed) return "worker_key_unconfirmed";
+  return null;
+}
+
 /**
  * One-time, idempotent backfill: encrypt any plaintext tokens already stored in
  * integration_connections. Safe to run repeatedly — already-encrypted values are
