@@ -15,6 +15,7 @@ import { registerGoogleSheetsCapabilities } from "./google-sheets";
 import { registerGoogleMeetCapabilities } from "./google-meet";
 import { registerYouTubeCapabilities } from "./youtube";
 import { registerVercelCapabilities } from "./vercel";
+import { registerSupabaseCapabilities } from "./supabase";
 
 /**
  * Provider bootstrap. Idempotently registers every provider's capability
@@ -42,4 +43,5 @@ export function ensureProvidersRegistered(): void {
   registerGoogleMeetCapabilities();
   registerYouTubeCapabilities();
   registerVercelCapabilities();
+  registerSupabaseCapabilities();
 }
