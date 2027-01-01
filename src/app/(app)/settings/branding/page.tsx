@@ -18,6 +18,12 @@ export default async function BrandingPage() {
   const profilePhotoUrl = profile?.profile_photo_path
     ? await getDownloadUrl(profile.profile_photo_path, 3600)
     : null;
+  const companyLogoUrl = profile?.company_logo_path
+    ? await getDownloadUrl(profile.company_logo_path, 3600)
+    : null;
+  const companyBannerUrl = profile?.company_banner_path
+    ? await getDownloadUrl(profile.company_banner_path, 3600)
+    : null;
 
   return (
     <>
@@ -44,8 +50,18 @@ export default async function BrandingPage() {
             <CardTitle className="text-base">Company branding</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <UploadButton category="company-logo" label="Company logo" accept="image/*" />
-            <UploadButton category="company-banner" label="Company banner" accept="image/*" />
+            <UploadButton
+              category="company-logo"
+              label="Company logo"
+              accept="image/*"
+              initialPreview={companyLogoUrl}
+            />
+            <UploadButton
+              category="company-banner"
+              label="Company banner"
+              accept="image/*"
+              initialPreview={companyBannerUrl}
+            />
           </CardContent>
         </Card>
       </div>

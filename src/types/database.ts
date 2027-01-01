@@ -49,6 +49,8 @@ export interface Profile {
   email: string | null;
   full_name: string | null;
   profile_photo_path: string | null;
+  company_logo_path: string | null;
+  company_banner_path: string | null;
   role: UserRole;
   created_at: string;
   updated_at: string;

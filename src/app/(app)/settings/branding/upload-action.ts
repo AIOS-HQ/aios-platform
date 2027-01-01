@@ -36,6 +36,22 @@ export async function resolveUploadUrl(path: string): Promise<string | null> {
   return getDownloadUrl(path, 3600);
 }
 
+/**
+ * Branding categories persist their storage path on the founder's profile
+ * row (the same record that carries the profile photo), so a fresh page load
+ * can read the path back and mint a signed URL. Before this mapping covered
+ * all three slots, `completeUpload` persisted ONLY the profile photo: the
+ * company logo/banner writes went nowhere durable and the page never read a
+ * path back for them, so those slots rendered empty after every reload.
+ * "attachment" is deliberately absent — chat attachments are not branding
+ * state and keep the previous behaviour (signed URL only, nothing stored).
+ */
+export const BRANDING_PATH_COLUMNS: Partial<Record<UploadCategory, string>> = {
+  profile: "profile_photo_path",
+  "company-logo": "company_logo_path",
+  "company-banner": "company_banner_path",
+};
+
 export async function completeUpload(
   category: UploadCategory,
   path: string,
@@ -43,18 +59,39 @@ export async function completeUpload(
   const user = await requireUser();
   if (!path.startsWith(`${user.id}/${category}/`)) return null;
 
-  if (category === "profile") {
+  const column = BRANDING_PATH_COLUMNS[category];
+  if (column) {
     const supabase = await createClient();
     const { error } = await supabase
       .from("profiles")
       .upsert(
-        { id: user.id, email: user.email, profile_photo_path: path },
+        { id: user.id, email: user.email, [column]: path },
         { onConflict: "id" },
       );
     if (error) {
-      console.error("[branding-upload] completeUpload profile", error.message);
+      console.error("[branding-upload] completeUpload persist", error.message);
       return null;
     }
+
+    // Verify the write landed before reporting success: re-read the row and
+    // require the stored path to be the one just written. A branding upload
+    // is only "complete" when a fresh read returns the asset — previously a
+    // failed persist could still surface to the client as a successful
+    // upload, and the loss only became visible on the next page load.
+    const { data, error: readError } = await supabase
+      .from("profiles")
+      .select(column)
+      .eq("id", user.id)
+      .maybeSingle();
+    const stored = (data as Record<string, unknown> | null)?.[column];
+    if (readError || stored !== path) {
+      console.error(
+        "[branding-upload] completeUpload verify failed",
+        readError?.message ?? `stored path mismatch for ${column}`,
+      );
+      return null;
+    }
+
     revalidatePath("/", "layout");
     revalidatePath("/settings/branding");
   }
