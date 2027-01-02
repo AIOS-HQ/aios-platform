@@ -18,6 +18,9 @@ import { LeadForm } from "@/components/marketing/harmony-whatsapp/lead-form";
  * backed by dedicated public routes (/api/harmony-demo/*) — nothing here
  * touches the internal Harmony command surface.
  */
+/** Public «AIOS · Harmony» WhatsApp Channel (launched 2027-01-02). */
+const WHATSAPP_CHANNEL_URL = "https://whatsapp.com/channel/0029VbEnhYs2ZjCqEdTO7c0M";
+
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("harmonyWhatsapp");
   return {
@@ -68,6 +71,14 @@ export default async function HarmonyWhatsappPage() {
             <p className="mt-2 text-muted-foreground">{t("demo.subtitle")}</p>
           </div>
           <DemoChat />
+          <div className="mt-10 text-center">
+            <p className="mx-auto max-w-xl text-muted-foreground">{t("channel.text")}</p>
+            <div className="mt-4">
+              <CtaLink href={WHATSAPP_CHANNEL_URL} target="_blank" rel="noopener">
+                {t("channel.cta")}
+              </CtaLink>
+            </div>
+          </div>
         </div>
       </section>
 
