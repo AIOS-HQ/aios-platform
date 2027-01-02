@@ -32,17 +32,21 @@ export function CtaLink({
   href,
   children,
   variant = "primary",
+  target,
+  rel,
 }: {
   href: string;
   children: ReactNode;
   variant?: "primary" | "outline";
+  target?: string;
+  rel?: string;
 }) {
   const cls =
     variant === "primary"
       ? "inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
       : "inline-flex min-h-11 items-center justify-center rounded-lg border px-5 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-accent";
   return (
-    <Link href={href} className={cls}>
+    <Link href={href} className={cls} target={target} rel={rel}>
       {children}
     </Link>
   );
