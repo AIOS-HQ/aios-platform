@@ -9,6 +9,7 @@ import {
   sanitizeHistory,
 } from "@/lib/harmony/demo/guardrails";
 import { buildDemoPrompt, buildDemoSystemPrompt } from "@/lib/harmony/demo/prompt";
+import { resolveDemoVertical } from "@/lib/harmony/demo/profiles";
 
 /**
  * Public "Try Harmony" demo chat — POST /api/harmony-demo/chat.
@@ -16,8 +17,13 @@ import { buildDemoPrompt, buildDemoSystemPrompt } from "@/lib/harmony/demo/promp
  * A DEDICATED, SCOPED surface, deliberately separate from the internal
  * Harmony command chat (/api/harmony/chat): it never imports or calls the
  * operator brain, tools, integrations, or any company/founder data. The
- * model performs only as the WhatsApp clerk of the fictional sample agency
- * (see @/lib/harmony/demo/prompt) via a plain provider `generate` call.
+ * model performs only as the WhatsApp clerk of the fictional sample
+ * business for the vertical the visitor picked (see
+ * @/lib/harmony/demo/profiles) via a plain provider `generate` call. The
+ * `vertical` body field is optional: a missing or unknown value falls back
+ * to the default real-estate profile rather than failing the chat — the
+ * demo is a sales surface, and the field only selects which fictional
+ * business Harmony performs for.
  *
  * Abuse posture (public + unauthenticated + spends tokens):
  * - Rate limits: per IP and per session (distributed limiter, in-memory
@@ -57,8 +63,10 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     sessionId?: unknown;
     locale?: unknown;
+    vertical?: unknown;
     messages?: unknown;
   } | null;
+  const vertical = resolveDemoVertical(body?.vertical);
 
   const sessionId = normalizeSessionId(body?.sessionId);
   if (sessionId) {
@@ -113,7 +121,7 @@ export async function POST(request: Request) {
     const provider = getProvider();
     const reply = await provider.generate(
       buildDemoPrompt(history),
-      buildDemoSystemPrompt(),
+      buildDemoSystemPrompt(vertical),
     );
     const clean = (reply ?? "").trim();
     if (!clean) {

@@ -10,8 +10,9 @@ import { LeadForm } from "@/components/marketing/harmony-whatsapp/lead-form";
  * harmony-whatsapp-promotion-plan-2027-01-01).
  *
  * One page, one job: a Dominican business owner watches Harmony answer live
- * (the embedded scoped demo), reads the offer WITH the price from the
- * beginning, and leaves a trial lead. Copy lives in the `harmonyWhatsapp`
+ * (the embedded scoped demo — the visitor picks a business type and Harmony
+ * performs as that kind of business's clerk), reads the offer WITH the price
+ * from the beginning, and leaves a trial lead. Copy lives in the `harmonyWhatsapp`
  * catalog (messages/harmony-whatsapp/{en,es}.json), Spanish-primary for the
  * audience; the demo and the form are the only interactive surfaces, both
  * backed by dedicated public routes (/api/harmony-demo/*) — nothing here
@@ -67,7 +68,6 @@ export default async function HarmonyWhatsappPage() {
             <p className="mt-2 text-muted-foreground">{t("demo.subtitle")}</p>
           </div>
           <DemoChat />
-          <p className="mt-4 text-xs text-muted-foreground">{t("demo.disclaimer")}</p>
         </div>
       </section>
 
