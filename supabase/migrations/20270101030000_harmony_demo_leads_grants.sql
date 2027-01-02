@@ -1,0 +1,24 @@
+-- ============================================================================
+-- AIOS — Harmony WhatsApp demo: service_role grants for harmony_demo_leads
+-- Follow-up to 20270101020000_harmony_demo_leads.sql.
+--
+-- WHY THIS EXISTS: the leads table went live in production WITHOUT these
+-- privileges and the public lead form (POST /api/harmony-demo/lead) failed
+-- with Postgres error 42501 (permission denied for table
+-- harmony_demo_leads). In this project, a table created through the
+-- Supabase SQL Editor does not inherit service_role privileges on its own,
+-- and the original migration omitted the explicit GRANT.
+--
+-- ALREADY APPLIED LIVE: this exact GRANT was run manually in production
+-- during the Phase A promotion (2027-01-01) and the form verified working
+-- immediately after. This migration records it in the repo so a fresh
+-- environment reaches the same state; GRANT is idempotent, so applying it
+-- live again is a safe no-op confirmation.
+--
+-- Posture unchanged: RLS stays enabled with NO policies (deny-all for anon
+-- and authenticated). Only service_role is named — it bypasses RLS and is
+-- the lead route's sole write path, after server-side validation and rate
+-- limiting.
+-- ============================================================================
+
+grant select, insert on public.harmony_demo_leads to service_role;
